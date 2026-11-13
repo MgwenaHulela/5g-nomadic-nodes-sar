@@ -144,11 +144,12 @@ def fading_params(los_p, speed_sum_ms):
 
 
 class TickSpeed:
-    """Speed from displacement between bridge ticks / the tick interval.
-    (compute_speed() divides the displacement between the last TWO pose
-    messages by the time since the LATEST one, which is noisy and biased
-    upwards; it still drives the shadow-fading correlation, unchanged, so as
-    not to alter the existing channel. Doppler uses this instead.)"""
+    """Speed = displacement between bridge ticks / the tick interval.
+    Drives both the shadow-fading correlation and the Doppler. Replaced
+    compute_speed() on 2026-11-13, which divided the displacement between
+    the last TWO pose messages by the time since the LATEST one (noisy,
+    biased upwards; docs/CHANNEL_MODEL_NOTES_20261113.md section 2). Runs
+    before this change had faster-changing shadowing than intended."""
     def __init__(self):
         self.last = {}
 
@@ -359,7 +360,6 @@ else:
 
 # {model_name: (x, y, z)}
 positions = {}
-prev_positions = {}  # {name: (x, y, z, timestamp)} — previous for speed calc
 prev_types = {}      # track last channel type sent to avoid redundant type changes
 
 # Models spawned via EntityFactory with an explicit name: override, so
@@ -400,31 +400,11 @@ def pose_cb(msg):
         if name not in TARGET_MODELS:
             continue
         pos = (p.position.x, p.position.y, p.position.z)
-        if name in positions:
-            prev_positions[name] = (*positions[name], now)
-        else:
-            prev_positions[name] = (0.0, 0.0, 0.0, now)
         positions[name] = pos
 
 
 def horiz_distance(a, b):
     return math.hypot(a[0] - b[0], a[1] - b[1])
-
-
-def compute_speed(model_name, pos, now):
-    if model_name not in prev_positions:
-        return 0.0
-    px, py, pz, pt = prev_positions[model_name]
-    dt = now - pt
-    if dt <= 0:
-        return 0.0
-    dx = pos[0] - px
-    dy = pos[1] - py
-    dz = pos[2] - pz
-    return math.hypot(dx, dy, dz) / dt
-
-
-
 
 
 def main():
@@ -609,14 +589,13 @@ def main():
                                                        los_blocked=blocked,
                                                        excess_db=excess)
                 delta = pl - pl_ref
-                speed = compute_speed(ue_name, ue_pos, now)
+                speed = tick_speed(ue_name, ue_pos, now)
                 # Log what is APPLIED (see SAR_CHANNEL notes above).
                 if CHANNEL_MODE == "awgn":
                     ch_type, forgetfact, riceanf, fd = "AWGN", None, None, None
                 else:
                     ch_type = "TDL_A"
-                    riceanf, forgetfact, fd = fading_params(
-                        los_p, tick_speed(ue_name, ue_pos, now) + uav_speed)
+                    riceanf, forgetfact, fd = fading_params(los_p, speed + uav_speed)
                 offset = distance_to_offset(d_3d)
                 ue_data[key] = {
                     "d_horiz": d_horiz, "delta": delta, "los_p": los_p,

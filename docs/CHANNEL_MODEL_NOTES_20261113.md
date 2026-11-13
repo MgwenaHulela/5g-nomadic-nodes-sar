@@ -30,7 +30,7 @@ From commit after this note, those two columns log what is **applied**:
 per-link Rician factor, forgetting factor and Doppler in
 `logs/channel_fading_log.csv`.
 
-## 2. `compute_speed()` overestimates speed (not fixed)
+## 2. `compute_speed()` overestimated speed (fixed 13 Nov 2026)
 
 `pose_cb()` stores the previous pose with the time of the *latest* message,
 and `compute_speed()` divides the displacement between the last two pose
@@ -38,11 +38,14 @@ messages by the time since the latest one. The two intervals are unrelated,
 so the result is noisy and biased upwards (the bridge printed 17.6 m/s for
 robots that had just been teleported or were standing still).
 
-It feeds the correlation of the log-normal shadowing
+It fed the correlation of the log-normal shadowing
 (`rho = exp(-speed * dt / d_corr)`): higher speed, faster-changing shadowing.
-Fixing it would change the channel of every future run relative to every past
-one, so it is left as is pending a decision. The new Doppler code uses a
-separate tick-based speed (`TickSpeed`) and is not affected.
+So **every run before the fix had shadowing that changed faster than its
+design**, most of all while robots stood still. Keep that in mind when
+comparing runs from before and after the fix; never pool them silently.
+
+Fixed by replacing it with `TickSpeed` (displacement between bridge ticks /
+tick interval), which now drives both the shadowing and the Doppler.
 
 ## 3. The fading channel (SAR_CHANNEL=tdl)
 
