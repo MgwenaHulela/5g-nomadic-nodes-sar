@@ -12,11 +12,12 @@ IDs with the tag.
 Tag = <host>-<layout>[-f1d<ms>[j<jitter>]]
   host    SAR_HOST_TAG if set, else the hostname. The 17 lab-PC runs predate
           this file and carry no tag: anything tagged is a newer setup.
-  layout  mono (single gNB) or cudu (CU/DU over F1): what is running; before
-          a stack is up (a campaign naming its runs), SAR_SPLIT, which is
-          what restart_ran.sh will start. The JSON flags a SAR_SPLIT that
+  layout  mono (single gNB) or cudu (CU/DU over F1): SAR_SPLIT if set (what
+          restart_ran.sh starts; a campaign names its run before the stack
+          is up), else what is running. The JSON flags a SAR_SPLIT that
           disagrees with what is running.
   f1d     F1 one-way delay from scripts/f1_delay.sh (/tmp/sar_f1_delay).
+  nopin   radio-core pinning switched off (SAR_RADIO_CPU=none).
 """
 import json
 import os
@@ -61,11 +62,23 @@ def _gnb_pids(conf):
     return [int(p) for p in out.split()]
 
 
-def _affinity(pid):
+def _affinity(pid, tid=None):
+    path = f"/proc/{pid}/task/{tid}/status" if tid else f"/proc/{pid}/status"
     try:
-        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+        for line in Path(path).read_text().splitlines():
             if line.startswith("Cpus_allowed_list:"):
                 return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return None
+
+
+def _thread_tid(pid, name):
+    """TID of the first thread of `pid` whose comm is `name`."""
+    try:
+        for t in Path(f"/proc/{pid}/task").iterdir():
+            if (t / "comm").read_text().strip() == name:
+                return int(t.name)
     except OSError:
         pass
     return None
@@ -83,12 +96,17 @@ def running_layout():
 
 def setup_tag():
     host = os.environ.get("SAR_HOST_TAG") or socket.gethostname()
+    # SAR_SPLIT, when set, is what the caller's restart_ran.sh starts — a
+    # campaign names its run before bringing the stack up, while the PREVIOUS
+    # layout may still be running. Otherwise describe what is running.
     running = running_layout()
-    layout = running if running in ("mono", "cudu") else os.environ.get("SAR_SPLIT", "mono")
+    layout = os.environ.get("SAR_SPLIT") or (running if running in ("mono", "cudu") else "mono")
     tag = f"{host}-{layout}"
     ms, jit = f1_delay()
     if layout == "cudu" and ms:
         tag += f"-f1d{ms}" + (f"j{jit}" if jit else "")
+    if os.environ.get("SAR_RADIO_CPU") == "none":
+        tag += "-nopin"
     return tag
 
 
@@ -117,6 +135,10 @@ def describe():
         "layout_mismatch": declared is not None and running not in (declared, "none"),
         "f1_delay_ms_one_way": ms if running.startswith("cudu") else None,
         "f1_jitter_ms": jit if running.startswith("cudu") else None,
+        "radio_cpu_requested": os.environ.get("SAR_RADIO_CPU", "2 (default)"),
+        "radio_thread_cpu_affinity": next(
+            (_affinity(p, t) for p in radio_pids
+             if (t := _thread_tid(p, "ru_thread"))), None),
         "radio_process_cpu_affinity": _affinity(radio_pids[0]) if radio_pids else None,
         "world": os.environ.get("SAR_WORLD", "sar_open_field"),
         "robots": os.environ.get("SAR_ROBOTS", "alpha,bravo,charlie,delta"),

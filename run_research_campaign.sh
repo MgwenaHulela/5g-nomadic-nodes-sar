@@ -25,6 +25,8 @@
 set -uo pipefail
 SELF="$(cd "$(dirname "$0")" && pwd)"
 cd "$SELF"
+source "$SELF/scripts/cpu_pin.env"
+sar_pin_self || exit 1
 
 if [ "$#" -ge 2 ]; then DUR="$1"; P1="$2"; shift 2; else DUR=21600; P1=10800; fi
 if [ "$#" -ge 1 ]; then WORLDS=("$@"); else

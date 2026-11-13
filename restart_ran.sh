@@ -15,6 +15,14 @@
 #                   stats, so the bridge and every /tmp/gnb.log reader work
 #                   unchanged. Configs come from oai_configs/make_cudu_configs.py.
 #
+# SAR_RADIO_CPU pins the radio thread (ru_thread: rfsim, ~100 % of one core,
+# RT priority 97) of the gNB or DU to one CPU, default 2 (the fastest P-core
+# on the new PC; 0 takes most housekeeping). Every OAI process — gNB/DU, CU,
+# UEs — is started on all OTHER CPUs, so their RT threads (UEthread_0 ~30 %
+# each, L1_tx/rx, thread pools) never share the radio core; ru_thread then
+# moves itself onto it through --RUs.[0].ru_thread_core. SAR_RADIO_CPU=none
+# disables pinning (as on the lab PC).
+#
 # Exits non-zero at the first failed gate rather than continuing blind.
 #
 set -uo pipefail
@@ -24,6 +32,18 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scripts/robots.env"
 CONF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/oai_configs"
 UE_ARGS="-r 106 --numerology 1 --band 78 -C 3319680000 --ssb 516"
 SPLIT="${SAR_SPLIT:-mono}"
+RADIO_CPU="${SAR_RADIO_CPU:-2}"
+NCPU=$(nproc --all)   # --all: nproc alone counts only CPUs this (possibly pinned) shell may use
+if [[ "$RADIO_CPU" == none ]]; then
+  OAI_PIN=()
+  RU_PIN=()
+else
+  [[ "$RADIO_CPU" =~ ^[0-9]+$ && "$RADIO_CPU" -lt "$NCPU" ]] || \
+    { echo "ABORT: SAR_RADIO_CPU must be none or a CPU number below $NCPU (got '$RADIO_CPU')"; exit 1; }
+  OTHER_CPUS=$(seq 0 $((NCPU - 1)) | grep -vx "$RADIO_CPU" | paste -sd,)
+  OAI_PIN=(taskset -c "$OTHER_CPUS")
+  RU_PIN=("--RUs.[0].ru_thread_core" "$RADIO_CPU")
+fi
 case "$SPLIT" in
   mono) GNB_LAUNCHES=1 ;;
   cudu) GNB_LAUNCHES=2 ;;
@@ -75,8 +95,8 @@ done
 echo "  OAI tree: $OAI_DIR ($(git -C "$OAI_DIR" rev-parse --short HEAD 2>/dev/null || echo no-git))"
 echo "  gNB layout: $SPLIT"
 if [[ "$SPLIT" == "mono" ]]; then
-  nohup ./cmake_targets/ran_build/build/nr-softmodem \
-    --rfsim -O "$CONF_DIR/gnb.sa.band78.rfsim.conf" --telnetsrv \
+  nohup "${OAI_PIN[@]}" ./cmake_targets/ran_build/build/nr-softmodem \
+    --rfsim -O "$CONF_DIR/gnb.sa.band78.rfsim.conf" --telnetsrv "${RU_PIN[@]}" \
     > /tmp/gnb.log 2>&1 &
   sleep 10
   pgrep -f nr-softmodem >/dev/null || die "gNB died on startup — check /tmp/gnb.log"
@@ -84,14 +104,14 @@ else
   for c in gnb-cu.f1.conf gnb-du.f1.rfsim.conf; do
     [[ -f "$CONF_DIR/$c" ]] || die "$c missing — run oai_configs/make_cudu_configs.py"
   done
-  nohup ./cmake_targets/ran_build/build/nr-softmodem \
+  nohup "${OAI_PIN[@]}" ./cmake_targets/ran_build/build/nr-softmodem \
     -O "$CONF_DIR/gnb-cu.f1.conf" --telnetsrv \
     > /tmp/gnb_cu.log 2>&1 &
   sleep 5
   pgrep -f "gnb-cu.f1.conf" >/dev/null || die "CU died on startup — check /tmp/gnb_cu.log"
   gate "CU running"
-  nohup ./cmake_targets/ran_build/build/nr-softmodem \
-    --rfsim -O "$CONF_DIR/gnb-du.f1.rfsim.conf" --telnetsrv \
+  nohup "${OAI_PIN[@]}" ./cmake_targets/ran_build/build/nr-softmodem \
+    --rfsim -O "$CONF_DIR/gnb-du.f1.rfsim.conf" --telnetsrv "${RU_PIN[@]}" \
     > /tmp/gnb.log 2>&1 &
   for i in $(seq 1 30); do
     sleep 1
@@ -105,6 +125,18 @@ else
 fi
 ss -ltn | grep -q ":4043 " || die "gNB up but rfsim port 4043 not listening"
 gate "gNB running, rfsim listening"
+if [[ "$RADIO_CPU" != none ]]; then
+  RU_TID=""
+  for i in $(seq 1 10); do
+    RU_TID=$(ps -eLo tid,comm | awk '$2=="ru_thread"{print $1; exit}')
+    [[ -n "$RU_TID" ]] && break
+    sleep 1
+  done
+  [[ -n "$RU_TID" ]] || die "ru_thread not found — cannot confirm radio-core pinning"
+  RU_AFF=$(taskset -cp "$RU_TID" 2>/dev/null | awk -F': ' '{print $2}')
+  [[ "$RU_AFF" == "$RADIO_CPU" ]] || die "ru_thread affinity is '$RU_AFF', expected CPU $RADIO_CPU"
+  gate "radio thread pinned to CPU $RADIO_CPU, other OAI processes on $OTHER_CPUS"
+fi
 
 # UEs are started one at a time, each waiting for its own TUN before the
 # next begins. Attach order matters: the core assigns 10.45.0.x addresses
@@ -113,7 +145,7 @@ step=5
 for r in "${ROBOT_NAMES[@]}"; do
   tun="${ROBOT_TUN[$r]}"; conf="${ROBOT_CONF[$r]}"; log="${ROBOT_LOG[$r]}"
   echo "== $step. Start UE $r =="
-  nohup ./cmake_targets/ran_build/build/nr-uesoftmodem \
+  nohup "${OAI_PIN[@]}" ./cmake_targets/ran_build/build/nr-uesoftmodem \
     --telnetsrv --rfsim -O "$CONF_DIR/$conf" $UE_ARGS \
     > "$log" 2>&1 &
   # wait up to 120s for PDU session (TUN appearing) — rfsim runs at ~2% realtime

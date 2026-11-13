@@ -45,6 +45,8 @@ export OAI_DIR="${OAI_DIR:-$HOME/openairinterface5g}"
 WORLD="${SAR_WORLD:-sar_open_field}"
 export SAR_WORLD="$WORLD"
 source "$SELF_DIR/scripts/robots.env"
+source "$SELF_DIR/scripts/cpu_pin.env"
+sar_pin_self || exit 1
 declare -A WORLD_GEN=(
   [sar_urban]=make_urban_world.py
   [sar_forest]=make_forest_world.py
