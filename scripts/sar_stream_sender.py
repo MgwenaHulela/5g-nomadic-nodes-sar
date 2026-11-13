@@ -68,7 +68,11 @@ def load_ladder(ladder_json):
             for r in csv.DictReader(f):
                 sizes.append(int(r["size_bytes"]))
                 keys.append(r["is_key"] == "1")
-        rungs.append((float(e["mbps"]) * 1000, sizes, keys))
+        # Choose rungs by the rate the encoder ACHIEVED on this footage, not
+        # the nominal target: at full resolution NVENC overshoots low targets
+        # (MOBDrone 1920x1012: "0.25" came out at 0.48 Mb/s).
+        rate_mbps = e.get("mean_mbps") or e["mbps"]
+        rungs.append((float(rate_mbps) * 1000, sizes, keys))
     rungs.sort(key=lambda r: r[0])
     n = {len(r[1]) for r in rungs}
     if len(n) != 1:

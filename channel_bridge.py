@@ -95,6 +95,72 @@ def select_channel_type(los_p):
     return "TDL_D" if los_p > 0.5 else "TDL_A"
 
 
+# ── Small-scale fading (SAR_CHANNEL) ─────────────────────────────────────────
+# SAR_CHANNEL=awgn (default): no fading, as in every run before 2026-11-13.
+#   NOTE: until then this bridge LOGGED ch_type TDL_D/TDL_A and a forgetfact
+#   in channel_bridge_log.csv but never applied them; every link was AWGN.
+#   From now on those two columns log what is actually applied.
+# SAR_CHANNEL=tdl: restart_ran.sh starts every link as 3GPP TDL-A with
+#   SAR_TDL_DS_NS delay spread, and sets SAR_RFSIM_REGEN_US so the patched
+#   rfsim (oai_patches/rfsim_fading_regen.patch) redraws the fading every
+#   REGEN interval. This bridge then drives, per link, at runtime:
+#     riceanf  scattered-power fraction 1/(1+K), K = los_p * K_LOS: Rayleigh
+#              (1.0) when blocked, Rician with TDL-D's K-factor in clear LoS
+#              (OAI adds the LoS ray to the first tap whenever riceanf < 1)
+#     forgetf  J0(2 pi fD T)^2: OAI blends draws as sqrt(ff)*old +
+#              sqrt(1-ff)*new, so sqrt(ff) is the per-redraw correlation, and
+#              Jakes' model gives J0(2 pi fD T) for redraw interval T.
+#              fD = (robot speed + UAV speed) * fc / c, floored at FD_MIN_HZ.
+#   Applied values per link go to logs/channel_fading_log.csv.
+CHANNEL_MODE = os.environ.get("SAR_CHANNEL", "awgn")
+FC_HZ = 3.31968e9                 # carrier, -C in restart_ran.sh UE_ARGS
+REGEN_S = float(os.environ.get("SAR_RFSIM_REGEN_US", "1000")) * 1e-6
+K_LOS_DB = 13.3                   # TDL-D K-factor, 3GPP TR 38.901 Tab. 7.7.2-4 [VERIFY]
+FD_MIN_HZ = 1.0                   # residual Doppler of a static link (assumption)
+FADING_LOG = os.path.expanduser("~/sar_sim/logs/channel_fading_log.csv")
+
+
+def _j0(x):
+    """Bessel J0 (scipy if present, else its power series; x is small here)."""
+    try:
+        from scipy.special import j0
+        return float(j0(x))
+    except ImportError:
+        term, total, k = 1.0, 1.0, 0
+        while abs(term) > 1e-12 and k < 60:
+            k += 1
+            term *= -(x * x / 4.0) / (k * k)
+            total += term
+        return total
+
+
+def fading_params(los_p, speed_sum_ms):
+    """(riceanf, forgetf, fD_Hz) for one link."""
+    k_lin = max(0.0, min(1.0, los_p)) * 10 ** (K_LOS_DB / 10.0)
+    riceanf = 1.0 / (1.0 + k_lin)
+    fd = max(FD_MIN_HZ, speed_sum_ms * FC_HZ / SPEED_OF_LIGHT)
+    ff = max(0.0, min(1.0, _j0(2 * math.pi * fd * REGEN_S) ** 2))
+    return riceanf, ff, fd
+
+
+class TickSpeed:
+    """Speed from displacement between bridge ticks / the tick interval.
+    (compute_speed() divides the displacement between the last TWO pose
+    messages by the time since the LATEST one, which is noisy and biased
+    upwards; it still drives the shadow-fading correlation, unchanged, so as
+    not to alter the existing channel. Doppler uses this instead.)"""
+    def __init__(self):
+        self.last = {}
+
+    def __call__(self, name, pos, now):
+        prev = self.last.get(name)
+        self.last[name] = (pos, now)
+        if not prev or now - prev[1] <= 0:
+            return 0.0
+        (px, py, pz), pt = prev
+        return math.hypot(pos[0] - px, pos[1] - py, pos[2] - pz) / (now - pt)
+
+
 # ── Velocity -> forgetfact mapping ───────────────────────────────────────────
 # Higher velocity -> lower forgetfact -> faster channel decorrelation (Doppler)
 def velocity_to_forgetfact(speed_ms, dt=0.5):
@@ -478,6 +544,21 @@ def main():
         hdr += list(MODEL_MAP.keys())
         writer.writerow(hdr)
 
+    tick_speed = TickSpeed()
+    fade_sent = {}                     # name -> (riceanf, forgetf) last sent
+    fade_writer = None
+    if CHANNEL_MODE != "awgn":
+        fnew = not os.path.exists(FADING_LOG)
+        fade_f = open(FADING_LOG, "a", newline="")
+        fade_writer = csv.writer(fade_f)
+        if fnew:
+            fh = ["timestamp", "channel_mode", "regen_us"]
+            for name in MODEL_MAP:
+                fh += [f"{name}_riceanf", f"{name}_forgetf", f"{name}_fd_hz"]
+            fade_writer.writerow(fh)
+        print(f"Fading: SAR_CHANNEL={CHANNEL_MODE}, redraw every {REGEN_S * 1e6:.0f} us, "
+              f"K_LOS {K_LOS_DB} dB -> logging {FADING_LOG}")
+
     last_sent = {name: base for name, (_p, _i, base) in MODEL_MAP.items()}
     smoothed = {name: base for name, (_p, _i, base) in MODEL_MAP.items()}
     shadow = {name: 0.0 for name in MODEL_MAP}   # AR(1) shadow-fade state
@@ -498,6 +579,7 @@ def main():
             uav = positions["sar_uav"]
             uav_h = uav[2] if uav[2] > 0 else UAV_DEFAULT_H
             now = time.time()
+            uav_speed = tick_speed("sar_uav", uav, now)
 
             row = [datetime.now().isoformat(), *uav]
 
@@ -528,13 +610,19 @@ def main():
                                                        excess_db=excess)
                 delta = pl - pl_ref
                 speed = compute_speed(ue_name, ue_pos, now)
-                ch_type = select_channel_type(los_p)
-                forgetfact = velocity_to_forgetfact(speed, args.rate)
+                # Log what is APPLIED (see SAR_CHANNEL notes above).
+                if CHANNEL_MODE == "awgn":
+                    ch_type, forgetfact, riceanf, fd = "AWGN", None, None, None
+                else:
+                    ch_type = "TDL_A"
+                    riceanf, forgetfact, fd = fading_params(
+                        los_p, tick_speed(ue_name, ue_pos, now) + uav_speed)
                 offset = distance_to_offset(d_3d)
                 ue_data[key] = {
                     "d_horiz": d_horiz, "delta": delta, "los_p": los_p,
                     "speed": speed, "ch_type": ch_type,
                     "forgetfact": forgetfact, "offset": offset,
+                    "riceanf": riceanf, "fd": fd,
                 }
 
             for key in ROBOTS:
@@ -545,8 +633,9 @@ def main():
 
             for key in ROBOTS:
                 if ue_data[key]:
+                    ff = ue_data[key]["forgetfact"]
                     row += [ue_data[key]["speed"], ue_data[key]["ch_type"],
-                            f"{ue_data[key]['forgetfact']:.3f}"]
+                            "" if ff is None else f"{ff:.6f}"]
                 else:
                     row += ["", "", ""]
 
@@ -607,8 +696,27 @@ def main():
                     if not args.dry_run:
                         links[name].send(f"channelmod modify {idx} offset {data['offset']}")
 
-                # Note: type, forgetfact, ds_tdl, noise_power_dB are set in config
-                # files at startup (not changeable via telnet at runtime in this OAI version)
+                # Fading (SAR_CHANNEL != awgn): riceanf and forgetf ARE runtime
+                # parameters (channelmod_modify_cmd); the model TYPE is not, so
+                # LoS/NLoS is expressed through riceanf on one TDL-A link.
+                if CHANNEL_MODE != "awgn" and data["riceanf"] is not None:
+                    rf, ff = data["riceanf"], data["forgetfact"]
+                    prev = fade_sent.get(name)
+                    if (prev is None or abs(rf - prev[0]) >= 0.01
+                            or abs((1 - ff) - (1 - prev[1])) > 0.1 * max(1e-9, 1 - prev[1])):
+                        if not args.dry_run:
+                            links[name].send(f"channelmod modify {idx} riceanf {rf:.4f}")
+                            links[name].send(f"channelmod modify {idx} forgetf {ff:.8f}")
+                        fade_sent[name] = (rf, ff, data["fd"])
+
+            if fade_writer is not None:
+                frow = [datetime.now().isoformat(), CHANNEL_MODE, round(REGEN_S * 1e6)]
+                for name in MODEL_MAP:
+                    v = fade_sent.get(name)
+                    frow += ([f"{v[0]:.4f}", f"{v[1]:.8f}", f"{v[2]:.1f}"] if v
+                             else ["", "", ""])
+                fade_writer.writerow(frow)
+                fade_f.flush()
 
             # Same iteration order as the header's MODEL_MAP tail.
             row.extend(f"{last_sent[k]:.2f}" if k in last_sent else ""

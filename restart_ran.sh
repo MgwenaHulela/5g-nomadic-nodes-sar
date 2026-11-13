@@ -23,6 +23,16 @@
 # moves itself onto it through --RUs.[0].ru_thread_core. SAR_RADIO_CPU=none
 # disables pinning (as on the lab PC).
 #
+# SAR_CHANNEL selects small-scale fading (channel_bridge.py drives it):
+#   awgn (default)  no fading — every run before 2026-11-13.
+#   tdl             every link becomes 3GPP TDL-A with SAR_TDL_DS_NS delay
+#                   spread (default 100), set by command-line overrides of the
+#                   channelmod lists (no config file is edited), and
+#                   SAR_RFSIM_REGEN_US (default 1000) makes the patched rfsim
+#                   (oai_patches/rfsim_fading_regen.patch) redraw the fading
+#                   that often. The bridge sets each link's Rician factor
+#                   (LoS/NLoS) and forgetting factor (Doppler) at runtime.
+#
 # Exits non-zero at the first failed gate rather than continuing blind.
 #
 set -uo pipefail
@@ -33,6 +43,25 @@ CONF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/oai_configs"
 UE_ARGS="-r 106 --numerology 1 --band 78 -C 3319680000 --ssb 516"
 SPLIT="${SAR_SPLIT:-mono}"
 RADIO_CPU="${SAR_RADIO_CPU:-2}"
+CHANNEL="${SAR_CHANNEL:-awgn}"
+GNB_CHAN=()
+declare -A UE_CHAN_OF=()
+case "$CHANNEL" in
+  awgn) unset SAR_RFSIM_REGEN_US ;;
+  tdl)
+    DS_S=$(python3 -c "print(${SAR_TDL_DS_NS:-100}e-9)")
+    export SAR_RFSIM_REGEN_US="${SAR_RFSIM_REGEN_US:-1000}"
+    # gNB/DU list: 0 = enB0 (unused), 1..4 = ue0..ue3 uplinks
+    for i in 0 1 2 3 4; do
+      GNB_CHAN+=("--channelmod.modellist_sar.[$i].type" TDL_A
+                 "--channelmod.modellist_sar.[$i].ds_tdl" "$DS_S")
+    done
+    for r in "${ROBOT_NAMES[@]}"; do
+      UE_CHAN_OF[$r]="--channelmod.modellist_ue_$r.[0].type TDL_A --channelmod.modellist_ue_$r.[0].ds_tdl $DS_S"
+    done
+    ;;
+  *) echo "ABORT: SAR_CHANNEL must be awgn or tdl (got '$CHANNEL')"; exit 1 ;;
+esac
 NCPU=$(nproc --all)   # --all: nproc alone counts only CPUs this (possibly pinned) shell may use
 if [[ "$RADIO_CPU" == none ]]; then
   OAI_PIN=()
@@ -93,10 +122,10 @@ for b in nr-softmodem nr-uesoftmodem; do
   [ -x "cmake_targets/ran_build/build/$b" ] || die "$b not built under $OAI_DIR"
 done
 echo "  OAI tree: $OAI_DIR ($(git -C "$OAI_DIR" rev-parse --short HEAD 2>/dev/null || echo no-git))"
-echo "  gNB layout: $SPLIT"
+echo "  gNB layout: $SPLIT, channel: $CHANNEL${SAR_RFSIM_REGEN_US:+ (fading redraw ${SAR_RFSIM_REGEN_US} us, TDL-A ds ${SAR_TDL_DS_NS:-100} ns)}"
 if [[ "$SPLIT" == "mono" ]]; then
   nohup "${OAI_PIN[@]}" ./cmake_targets/ran_build/build/nr-softmodem \
-    --rfsim -O "$CONF_DIR/gnb.sa.band78.rfsim.conf" --telnetsrv "${RU_PIN[@]}" \
+    --rfsim -O "$CONF_DIR/gnb.sa.band78.rfsim.conf" --telnetsrv "${RU_PIN[@]}" "${GNB_CHAN[@]}" \
     > /tmp/gnb.log 2>&1 &
   sleep 10
   pgrep -f nr-softmodem >/dev/null || die "gNB died on startup — check /tmp/gnb.log"
@@ -111,7 +140,7 @@ else
   pgrep -f "gnb-cu.f1.conf" >/dev/null || die "CU died on startup — check /tmp/gnb_cu.log"
   gate "CU running"
   nohup "${OAI_PIN[@]}" ./cmake_targets/ran_build/build/nr-softmodem \
-    --rfsim -O "$CONF_DIR/gnb-du.f1.rfsim.conf" --telnetsrv "${RU_PIN[@]}" \
+    --rfsim -O "$CONF_DIR/gnb-du.f1.rfsim.conf" --telnetsrv "${RU_PIN[@]}" "${GNB_CHAN[@]}" \
     > /tmp/gnb.log 2>&1 &
   for i in $(seq 1 30); do
     sleep 1
@@ -146,7 +175,7 @@ for r in "${ROBOT_NAMES[@]}"; do
   tun="${ROBOT_TUN[$r]}"; conf="${ROBOT_CONF[$r]}"; log="${ROBOT_LOG[$r]}"
   echo "== $step. Start UE $r =="
   nohup "${OAI_PIN[@]}" ./cmake_targets/ran_build/build/nr-uesoftmodem \
-    --telnetsrv --rfsim -O "$CONF_DIR/$conf" $UE_ARGS \
+    --telnetsrv --rfsim -O "$CONF_DIR/$conf" $UE_ARGS ${UE_CHAN_OF[$r]:-} \
     > "$log" 2>&1 &
   # wait up to 120s for PDU session (TUN appearing) — rfsim runs at ~2% realtime
   for i in $(seq 1 60); do

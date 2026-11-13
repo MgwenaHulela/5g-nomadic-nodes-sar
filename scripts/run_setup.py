@@ -17,6 +17,7 @@ Tag = <host>-<layout>[-f1d<ms>[j<jitter>]]
           is up), else what is running. The JSON flags a SAR_SPLIT that
           disagrees with what is running.
   f1d     F1 one-way delay from scripts/f1_delay.sh (/tmp/sar_f1_delay).
+  tdl<ns> fading channel on (SAR_CHANNEL=tdl, delay spread in ns).
   nopin   radio-core pinning switched off (SAR_RADIO_CPU=none).
 """
 import json
@@ -94,6 +95,24 @@ def running_layout():
     return "cudu-partial" if (cu or du) else "none"
 
 
+def _channel(oai_dir):
+    """Small-scale fading setup (SAR_CHANNEL) and whether the rfsim library
+    carries the fading-redraw patch (oai_patches/rfsim_fading_regen.patch)."""
+    mode = os.environ.get("SAR_CHANNEL", "awgn")
+    lib = Path(oai_dir) / "cmake_targets/ran_build/build/librfsimulator.so"
+    try:
+        patched = b"SAR_RFSIM_REGEN_US" in lib.read_bytes()
+    except OSError:
+        patched = None
+    d = {"mode": mode, "rfsim_regen_patch_in_lib": patched}
+    if mode != "awgn":
+        d.update({"model": "TDL-A (LoS via runtime Rician factor)",
+                  "delay_spread_ns": float(os.environ.get("SAR_TDL_DS_NS", "100")),
+                  "regen_us": float(os.environ.get("SAR_RFSIM_REGEN_US", "1000")),
+                  "fading_log": "logs/channel_fading_log.csv"})
+    return d
+
+
 def _video():
     """Video source (SAR_VIDEO) and, for a trace, its identity and stats."""
     src = os.environ.get("SAR_VIDEO", "cbr")
@@ -138,6 +157,9 @@ def setup_tag():
     ms, jit = f1_delay()
     if layout == "cudu" and ms:
         tag += f"-f1d{ms}" + (f"j{jit}" if jit else "")
+    ch = os.environ.get("SAR_CHANNEL", "awgn")
+    if ch != "awgn":
+        tag += f"-{ch}{os.environ.get('SAR_TDL_DS_NS', '100')}"
     if os.environ.get("SAR_RADIO_CPU") == "none":
         tag += "-nopin"
     return tag
@@ -177,6 +199,7 @@ def describe():
         "robots": os.environ.get("SAR_ROBOTS", "alpha,bravo,charlie,delta"),
         "uplink_cap": os.environ.get("SAR_UL_CAP", "unknown (not set by caller)"),
         "video": _video(),
+        "channel": _channel(oai_dir),
         "oai_dir": oai_dir,
         "oai_commit": _run(["git", "-C", oai_dir, "rev-parse", "--short", "HEAD"]),
         "sar_sim_commit": _run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO),

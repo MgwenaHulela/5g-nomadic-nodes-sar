@@ -1,0 +1,37 @@
+diff --git a/radio/rfsimulator/simulator.cpp b/radio/rfsimulator/simulator.cpp
+index 0acde168f0..ead98ac4f1 100644
+--- a/radio/rfsimulator/simulator.cpp
++++ b/radio/rfsimulator/simulator.cpp
+@@ -162,6 +162,7 @@ typedef struct buffer_s {
+   size_t payload_sz;
+   size_t remainToTransferBeam;
+   std::queue<rfsim_packet_t *> received_packets;
++  openair0_timestamp_t lastRegenTS; // SAR patch: last fading redraw (samples)
+ } buffer_t;
+ 
+ typedef struct {
+@@ -1296,6 +1297,24 @@ static void rfsimulator_read_internal(rfsimulator_state_t *t,
+ 
+       // fixme: when do we regenerate
+       //  it seems legacy behavior is: never in UL, each frame in DL
++      // SAR patch (sar_sim/oai_patches/rfsim_fading_regen.patch): with
++      // SAR_RFSIM_REGEN_US set, redraw this link's fading every that many
++      // microseconds of SIMULATED time; random_channel() blends the new draw
++      // with the old one by the link's forgetting factor (forgetf), so a
++      // Doppler-matched forgetf gives time-correlated fading. Unset or 0:
++      // stock behaviour (never regenerate).
++      static const double sar_regen_us = [] {
++        const char *e = getenv("SAR_RFSIM_REGEN_US");
++        return e ? atof(e) : 0.0;
++      }();
++      if (sar_regen_us > 0 && ptr->channel_model) {
++        const openair0_timestamp_t period =
++            (openair0_timestamp_t)(sar_regen_us * 1e-6 * ptr->channel_model->sampling_rate);
++        if (period > 0 && (ptr->lastRegenTS == 0 || timestamp - ptr->lastRegenTS >= period)) {
++          reGenerateChannel = true;
++          ptr->lastRegenTS = timestamp;
++        }
++      }
+       if (reGenerateChannel)
+         random_channel(ptr->channel_model, 0);
+ 
