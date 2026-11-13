@@ -94,6 +94,27 @@ def running_layout():
     return "cudu-partial" if (cu or du) else "none"
 
 
+def _video():
+    """Video source (SAR_VIDEO) and, for a trace, its identity and stats."""
+    src = os.environ.get("SAR_VIDEO", "cbr")
+    d = {"source": src}
+    if src == "cbr":
+        d["cbr_mbps"] = float(os.environ.get("SAR_VIDEO_MBPS", "1.5"))
+        return d
+    p = Path(src.split(":", 1)[1]).expanduser()
+    if not p.is_absolute():
+        p = REPO / p
+    try:
+        m = json.loads(Path(str(p).replace(".trace.csv", ".meta.json")).read_text())
+        d.update({k: m.get(k) for k in ("encoder", "mean_mbps", "peak_1s_mbps",
+                                        "frames", "h264_sha256", "license_note",
+                                        "TEST_PATTERN_ONLY_NOT_FOR_RESULTS")})
+        d["resolution"] = f'{m["settings"]["width"]}x{m["settings"]["height"]}'
+    except (OSError, ValueError, KeyError) as e:
+        d["error"] = f"trace meta unreadable: {e}"
+    return d
+
+
 def setup_tag():
     host = os.environ.get("SAR_HOST_TAG") or socket.gethostname()
     # SAR_SPLIT, when set, is what the caller's restart_ran.sh starts — a
@@ -143,6 +164,7 @@ def describe():
         "world": os.environ.get("SAR_WORLD", "sar_open_field"),
         "robots": os.environ.get("SAR_ROBOTS", "alpha,bravo,charlie,delta"),
         "uplink_cap": os.environ.get("SAR_UL_CAP", "unknown (not set by caller)"),
+        "video": _video(),
         "oai_dir": oai_dir,
         "oai_commit": _run(["git", "-C", oai_dir, "rev-parse", "--short", "HEAD"]),
         "sar_sim_commit": _run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO),

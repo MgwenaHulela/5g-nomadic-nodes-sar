@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 
 MAGIC = 0x5AA5
 HDR = struct.Struct("!HIHHdH")          # magic frame_id pkt_idx pkts_in_frame send_ts payload_len
+KEY_FLAG = 0x8000                        # pkts_in_frame bit 15: keyframe (trace mode)
 TELE_LEN = struct.Struct("!H")
 
 
@@ -58,13 +59,15 @@ def main():
         cf = open(args.csv, "a", newline="")
         writer = csv.writer(cf)
         if new:
+            # New columns go at the END: video_streams.py reads by name.
             writer.writerow(["timestamp", "robot", "goodput_mbps",
                              "frame_delivery_pct", "pkt_loss_pct",
                              "latency_ms", "jitter_ms",
-                             "frames_sent", "frames_delivered", "last_telemetry"])
+                             "frames_sent", "frames_delivered", "last_telemetry",
+                             "key_frames_seen", "key_frames_delivered"])
 
     # per-window accumulators
-    frames = {}            # frame_id -> [received_pkts, pkts_in_frame]
+    frames = {}            # frame_id -> [received_pkts, pkts_in_frame, is_key]
     win_bytes = 0
     lat_samples = []
     last_tele = ""
@@ -87,18 +90,28 @@ def main():
         else:
             settled = []
         if settled:
-            pif = frames[settled[0]][1]                    # constant bitrate
             frames_sent = settled[-1] - settled[0] + 1     # includes lost frame_ids
             delivered = sum(1 for fid in settled
                             if frames[fid][0] >= frames[fid][1])
-            exp = frames_sent * pif
+            # Every packet carries its frame's packet count, so frames with at
+            # least one packet are exact. A frame lost COMPLETELY left no
+            # count: estimate it at the mean size of the frames seen (exact
+            # for CBR, an estimate for real VBR video).
+            seen_pif = [frames[fid][1] for fid in settled]
+            missing = frames_sent - len(settled)
+            exp = sum(seen_pif) + missing * (sum(seen_pif) / len(seen_pif))
             got = sum(min(frames[fid][0], frames[fid][1]) for fid in settled)
             loss = 100.0 * (1 - got / exp) if exp else 0.0
             delivery = 100.0 * delivered / frames_sent if frames_sent else 0.0
+            # Keyframes: only frames with >=1 packet reveal their type, so
+            # these count keyframes SEEN, not keyframes sent.
+            key_seen = sum(1 for fid in settled if frames[fid][2])
+            key_deliv = sum(1 for fid in settled
+                            if frames[fid][2] and frames[fid][0] >= frames[fid][1])
             for fid in settled:
                 del frames[fid]
         else:
-            frames_sent = delivered = 0
+            frames_sent = delivered = key_seen = key_deliv = 0
             loss = delivery = 0.0
         ts = datetime.now(timezone.utc).isoformat()
         print(f"[{args.robot_id}] goodput={goodput:5.2f}Mbps  "
@@ -109,7 +122,8 @@ def main():
             writer.writerow([ts, args.robot_id, f"{goodput:.3f}",
                              f"{delivery:.1f}", f"{loss:.1f}",
                              f"{lat:.1f}" if lat == lat else "",
-                             f"{jit:.1f}", frames_sent, delivered, last_tele])
+                             f"{jit:.1f}", frames_sent, delivered, last_tele,
+                             key_seen, key_deliv])
             cf.flush()
         win_bytes = 0
         lat_samples = []
@@ -123,7 +137,7 @@ def main():
             if data and len(data) >= HDR.size:
                 magic, fid, pidx, pif, send_ts, plen = HDR.unpack_from(data)
                 if magic == MAGIC:
-                    rec = frames.setdefault(fid, [0, pif])
+                    rec = frames.setdefault(fid, [0, pif & ~KEY_FLAG, bool(pif & KEY_FLAG)])
                     rec[0] += 1
                     win_bytes += len(data)
                     lat_samples.append(max(0.0, time.time() - send_ts))

@@ -7,9 +7,15 @@ the 5G air interface (rfsim gNB -> UPF), not loopback:
     sudo ip netns exec robot_bravo python3 scripts/sar_stream_sender.py \
         --dst 10.0.0.201 --bind-dev oaitun_ue1p2 --robot-id BRAVO
 
-It models a robot's uplink video + sensor feed: a constant-bitrate stream
-of framed UDP packets (like an RTP video flow) with a small JSON telemetry
-blob riding in the first packet of every frame. Each packet is sequence-
+It models a robot's uplink video + sensor feed: framed UDP packets (like an
+RTP video flow) with a small JSON telemetry blob riding in the first packet
+of every frame. Two sources:
+
+  * CBR (default): every frame the same size, --bitrate-mbps / --fps.
+  * --trace <name>.trace.csv: replays REAL encoded video frames made by
+    scripts/video/encode_trace.py — their actual sizes, keyframe pattern
+    and frame rate, and their actual bytes from <name>.h264 — looping, from
+    --trace-offset so robots do not burst keyframes in step. Each packet is sequence-
 and timestamp-tagged so the collector (sar_stream_collector.py) can measure
 real application-level goodput, frame-delivery ratio, packet loss, one-way
 latency and jitter — all of which degrade as the robot goes NLoS behind a
@@ -18,7 +24,9 @@ building, because the same channel model shaping iperf shapes this too.
 Wire format per packet (network byte order):
     magic(H)=0x5AA5  frame_id(I)  pkt_idx(H)  pkts_in_frame(H)
     send_ts(d)  payload_len(H)  then payload_len bytes.
-Packet 0 of each frame carries: tele_len(H) + telemetry JSON + padding.
+pkts_in_frame bit 15 (KEY_FLAG) marks a keyframe; CBR never sets it, so the
+CBR wire format is unchanged. Packet 0 of each frame carries tele_len(H) +
+telemetry JSON, then (CBR) padding or (trace) the frame's first video bytes.
 """
 import argparse
 import json
@@ -34,6 +42,22 @@ MAGIC = 0x5AA5
 HDR = struct.Struct("!HIHHdH")          # 20 bytes
 PKT_PAYLOAD = 1200                       # keeps total under a ~1400 MTU
 TELE_LEN = struct.Struct("!H")
+KEY_FLAG = 0x8000                        # in pkts_in_frame: frame is a keyframe
+
+
+def load_trace(trace_csv):
+    """(fps, frames[(offset, size, is_key)], h264 bytes) from encode_trace.py."""
+    import csv
+    trace_csv = os.path.abspath(trace_csv)
+    meta = json.load(open(trace_csv.replace(".trace.csv", ".meta.json")))
+    data = open(trace_csv.replace(".trace.csv", ".h264"), "rb").read()
+    frames = []
+    with open(trace_csv) as f:
+        for r in csv.DictReader(f):
+            frames.append((int(r["offset"]), int(r["size_bytes"]), r["is_key"] == "1"))
+    if not frames:
+        sys.exit(f"[sender] empty trace {trace_csv}")
+    return float(meta["fps"]), frames, data
 
 
 def _telemetry(robot_id, frame_id):
@@ -58,6 +82,10 @@ def main():
     ap.add_argument("--bitrate-mbps", type=float, default=3.0)
     ap.add_argument("--fps", type=int, default=15)
     ap.add_argument("--duration", type=float, default=0.0, help="0 = run forever")
+    ap.add_argument("--trace", default=None,
+                    help="replay real encoded frames from <name>.trace.csv")
+    ap.add_argument("--trace-offset", type=int, default=0,
+                    help="start at this frame of the trace (loops)")
     args = ap.parse_args()
 
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -75,14 +103,24 @@ def main():
             print(f"[sender] bind src {args.src_ip} skipped: {e}", file=sys.stderr)
 
     dst = (args.dst, args.port)
-    bytes_per_frame = int(args.bitrate_mbps * 1e6 / 8 / args.fps)
-    pkts_per_frame = max(1, math.ceil(bytes_per_frame / PKT_PAYLOAD))
-    frame_period = 1.0 / args.fps
-
-    print(f"[sender] {args.robot_id} -> {args.dst}:{args.port} "
-          f"{args.bitrate_mbps} Mbps @ {args.fps} fps "
-          f"({pkts_per_frame} pkts/frame, {PKT_PAYLOAD}B each)"
-          + (f" via {args.bind_dev}" if args.bind_dev else ""), flush=True)
+    trace = None
+    if args.trace:
+        fps, tframes, tdata = load_trace(args.trace)
+        trace = (tframes, tdata)
+        frame_period = 1.0 / fps
+        mean_mbps = sum(f[1] for f in tframes) * 8 / 1e6 / (len(tframes) / fps)
+        print(f"[sender] {args.robot_id} -> {args.dst}:{args.port} TRACE "
+              f"{os.path.basename(args.trace)}: {len(tframes)} frames @ {fps:g} fps, "
+              f"mean {mean_mbps:.2f} Mbps, offset {args.trace_offset}"
+              + (f" via {args.bind_dev}" if args.bind_dev else ""), flush=True)
+    else:
+        bytes_per_frame = int(args.bitrate_mbps * 1e6 / 8 / args.fps)
+        pkts_per_frame = max(1, math.ceil(bytes_per_frame / PKT_PAYLOAD))
+        frame_period = 1.0 / args.fps
+        print(f"[sender] {args.robot_id} -> {args.dst}:{args.port} "
+              f"{args.bitrate_mbps} Mbps @ {args.fps} fps "
+              f"({pkts_per_frame} pkts/frame, {PKT_PAYLOAD}B each)"
+              + (f" via {args.bind_dev}" if args.bind_dev else ""), flush=True)
 
     frame_id = 0
     t_end = time.time() + args.duration if args.duration > 0 else None
@@ -91,14 +129,21 @@ def main():
     try:
         while t_end is None or time.time() < t_end:
             frame_start = time.time()
-            for pkt_idx in range(pkts_per_frame):
-                if pkt_idx == 0:
-                    tele = _telemetry(args.robot_id, frame_id)
-                    body = TELE_LEN.pack(len(tele)) + tele
-                    body += b"\0" * max(0, PKT_PAYLOAD - len(body))
-                else:
-                    body = b"\0" * PKT_PAYLOAD
-                hdr = HDR.pack(MAGIC, frame_id, pkt_idx, pkts_per_frame,
+            tele = _telemetry(args.robot_id, frame_id)
+            head = TELE_LEN.pack(len(tele)) + tele
+            if trace:
+                tframes, tdata = trace
+                off, size, is_key = tframes[(args.trace_offset + frame_id) % len(tframes)]
+                stream = head + tdata[off:off + size]
+                bodies = [stream[i:i + PKT_PAYLOAD]
+                          for i in range(0, len(stream), PKT_PAYLOAD)]
+                pif_field = len(bodies) | (KEY_FLAG if is_key else 0)
+            else:
+                bodies = [head + b"\0" * max(0, PKT_PAYLOAD - len(head))]
+                bodies += [b"\0" * PKT_PAYLOAD] * (pkts_per_frame - 1)
+                pif_field = pkts_per_frame
+            for pkt_idx, body in enumerate(bodies):
+                hdr = HDR.pack(MAGIC, frame_id, pkt_idx, pif_field,
                                time.time(), len(body))
                 try:
                     s.sendto(hdr + body, dst)

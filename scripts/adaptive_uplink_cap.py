@@ -29,7 +29,7 @@ simulator's path loss.
 
     sudo python3 scripts/adaptive_uplink_cap.py DURATION_S LOG_CSV
 """
-import csv, re, subprocess, sys, threading, time
+import csv, re, signal, subprocess, sys, threading, time
 from collections import deque
 
 ROBOTS = ["alpha", "bravo", "charlie", "delta"]
@@ -78,6 +78,11 @@ class Link:
         tc("filter", "add", "dev", d, "parent", "1:", "protocol", "ip", "prio", "1", "u32",
            "match", "ip", "protocol", "17", "0xff",
            "match", "ip", "dport", *VIDEO_DPORT, "flowid", "1:20")
+
+    def clear(self):
+        """Remove this controller's shaping from the TUN (on exit)."""
+        if self.dev and self.has_tree():
+            ns(self.r, "tc", "qdisc", "del", "dev", self.dev, "root")
 
     def has_tree(self):
         return "htb 1:" in ns(self.r, "tc", "qdisc", "show", "dev", self.dev).stdout
@@ -165,6 +170,24 @@ def main():
     dur, out = float(sys.argv[1]), sys.argv[2]
     links = [Link(r) for r in ROBOTS]
     end = time.time() + dur
+    # Campaigns stop this controller with SIGTERM (pkill). Turn that into a
+    # normal exit so the finally below runs: the shaping must not outlive the
+    # controller, or every test run on the same stack afterwards is silently
+    # throttled through its 10/20-packet queues.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        _run(links, end, out)
+    finally:
+        for l in links:
+            try:
+                l.clear()
+            except Exception:
+                pass
+            if l.p:
+                l.p.terminate()
+
+
+def _run(links, end, out):
     with open(out, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["t", "robot", "rtt_med_ms", "rtt_base_ms", "silent", "cap_kbit",
@@ -178,9 +201,6 @@ def main():
                 except Exception as e:          # netns gone mid-restart etc.
                     w.writerow([f"{now:.3f}", l.r, "", "", "", "", "", f"error:{e!r}"[:80]])
             f.flush()
-    for l in links:
-        if l.p:
-            l.p.terminate()
 
 
 if __name__ == "__main__":

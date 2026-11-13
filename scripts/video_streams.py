@@ -65,6 +65,30 @@ FPS = int(os.environ.get("SAR_VIDEO_FPS", "25"))
 
 LOG_DIR = Path(os.environ.get("SAR_VIDEO_LOG_DIR", "/tmp"))
 
+# Video source. "cbr" (default): synthetic constant-bit-rate frames at
+# SAR_VIDEO_MBPS. "trace:<path>.trace.csv": real encoded footage from
+# scripts/video/encode_trace.py, replayed at its real frame sizes and timing
+# (SAR_VIDEO_MBPS and SAR_VIDEO_FPS are then ignored). Each robot starts at a
+# different point of the trace so their keyframe bursts do not line up.
+VIDEO_SOURCE = os.environ.get("SAR_VIDEO", "cbr")
+
+
+def trace_path(source=VIDEO_SOURCE):
+    """Absolute .trace.csv path for a "trace:" source, else None."""
+    if not source.startswith("trace:"):
+        return None
+    p = Path(source.split(":", 1)[1]).expanduser()
+    if not p.is_absolute():
+        p = HERE.parent / p
+    if not p.is_file():
+        raise SystemExit(f"FATAL: SAR_VIDEO trace not found: {p}")
+    return p
+
+
+def _trace_frames(path):
+    with open(path) as f:
+        return sum(1 for _ in f) - 1
+
 # Average the last few per-second rows. One row is noisy (a single late frame
 # swings delivery by 1/fps); the whole file would smear across the cycle.
 SAMPLE_WINDOW_S = 5
@@ -78,7 +102,9 @@ class VideoStreams:
     """Per-robot video feed: collector on the host, sender in the netns."""
 
     def __init__(self, robots, spec, sudo_pass="", netns=True,
-                 bitrate_mbps=BITRATE_MBPS, fps=FPS):
+                 bitrate_mbps=BITRATE_MBPS, fps=FPS, source=VIDEO_SOURCE):
+        self.trace = trace_path(source)
+        self.trace_n = _trace_frames(self.trace) if self.trace else 0
         self.robots = list(robots)
         self.spec = spec
         self.sudo_pass = sudo_pass
@@ -120,6 +146,10 @@ class VideoStreams:
                "--bitrate-mbps", str(self.bitrate),
                "--fps", str(self.fps),
                "--duration", "0"]          # 0 = run until killed
+        if self.trace:
+            k = self.robots.index(robot)
+            cmd += ["--trace", str(self.trace),
+                    "--trace-offset", str(k * self.trace_n // len(self.robots))]
         if self.netns:
             cmd = ["sudo", "-S", "-p", "", "ip", "netns", "exec", sp["ns"]] + cmd
             p = subprocess.Popen(cmd, stdin=subprocess.PIPE,

@@ -35,3 +35,7 @@ ros_ws/install/
 # this stops NEW patrol/soak/bridge output from being committed.
 # To force-add a curated log or figure anyway:  git add -f logs/<path>
 logs/
+
+# Video traces from scripts/video/encode_trace.py: large, and rebuilt from
+# the footage with one command (see its docstring).
+traces/
