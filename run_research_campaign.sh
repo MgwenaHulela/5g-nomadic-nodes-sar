@@ -120,7 +120,9 @@ for W in "${WORLDS[@]}"; do
   # run_id carries the campaign stamp so a replay of the same seed does not
   # collide with the earlier run's output files. Reproducibility lives in
   # SEED, which is recorded in the manifest and in every CSV row.
-  RUN_ID="${W}_s${SEED}_${STAMP}"
+  # Prefixed with the setup tag (host, gNB layout, F1 delay; see
+  # scripts/run_setup.py) so runs from different setups never share a name.
+  RUN_ID="$(python3 scripts/run_setup.py --tag)_${W}_s${SEED}_${STAMP}"
   IDX=$((IDX + 1))
   # Seed index within this campaign decides the dwell band (see above).
   if [ -n "${SAR_DWELL:-}" ]; then

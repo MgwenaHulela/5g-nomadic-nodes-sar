@@ -37,7 +37,19 @@ asroot() {
 }
 
 echo "== Processes =="
-pgrep -f nr-softmodem >/dev/null || die "gNB (nr-softmodem) not running"
+# Match each gNB launch by its config: under the CU/DU split a DU whose CU
+# died is still an nr-softmodem process, but the cell is dead.
+gnb_up() { pgrep -f "nr-softmodem.*$1" >/dev/null 2>&1; }
+if gnb_up gnb.sa.band78.rfsim.conf; then
+  echo "  gNB layout: mono"
+elif gnb_up gnb-cu.f1.conf || gnb_up gnb-du.f1.rfsim.conf; then
+  gnb_up gnb-cu.f1.conf || die "CU/DU split: CU not running (DU alone cannot serve) — check /tmp/gnb_cu.log"
+  gnb_up gnb-du.f1.rfsim.conf || die "CU/DU split: DU not running — check /tmp/gnb.log"
+  f1=$(awk '{print $1}' /tmp/sar_f1_delay 2>/dev/null)
+  echo "  gNB layout: cudu (CU + DU up, F1 delay ${f1:-0} ms one-way)"
+else
+  die "gNB (nr-softmodem) not running"
+fi
 # Each OAI modem shows up as a fork pair, hence /2.
 UE_PROCS=$(( $(pgrep -c -f nr-uesoftmodem || true) / 2 ))
 echo "  gNB running, $UE_PROCS UE(s) for $ROBOT_COUNT robot(s)"

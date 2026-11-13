@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Describe the testbed setup a run is made on, so runs from different setups
+are never pooled by accident.
+
+    python3 scripts/run_setup.py --tag      # e.g. icgpc1-cudu-f1d10
+    python3 scripts/run_setup.py            # full description as JSON
+
+auto_patrol.py writes this description to logs/setup_<run_id>.json at the
+start of every research run, and run_research_campaign.sh prefixes its run
+IDs with the tag.
+
+Tag = <host>-<layout>[-f1d<ms>[j<jitter>]]
+  host    SAR_HOST_TAG if set, else the hostname. The 17 lab-PC runs predate
+          this file and carry no tag: anything tagged is a newer setup.
+  layout  mono (single gNB) or cudu (CU/DU over F1): what is running; before
+          a stack is up (a campaign naming its runs), SAR_SPLIT, which is
+          what restart_ran.sh will start. The JSON flags a SAR_SPLIT that
+          disagrees with what is running.
+  f1d     F1 one-way delay from scripts/f1_delay.sh (/tmp/sar_f1_delay).
+"""
+import json
+import os
+import platform
+import socket
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+F1_STATE = Path("/tmp/sar_f1_delay")
+GNB_CONFS = {"mono": "gnb.sa.band78.rfsim.conf",
+             "cu": "gnb-cu.f1.conf",
+             "du": "gnb-du.f1.rfsim.conf"}
+
+
+def _run(cmd, cwd=None):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, cwd=cwd,
+                              timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _num(s):
+    f = float(s)
+    return int(f) if f.is_integer() else f
+
+
+def f1_delay():
+    """(one-way ms, jitter ms) as last set by f1_delay.sh; (0, 0) if none."""
+    try:
+        ms, jit = F1_STATE.read_text().split()[:2]
+        return _num(ms), _num(jit)
+    except (OSError, ValueError):
+        return 0, 0
+
+
+def _gnb_pids(conf):
+    out = _run(["pgrep", "-f", f"nr-softmodem.*{conf}"])
+    return [int(p) for p in out.split()]
+
+
+def _affinity(pid):
+    try:
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("Cpus_allowed_list:"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return None
+
+
+def running_layout():
+    """What is actually running: mono, cudu, cudu-partial or none."""
+    if _gnb_pids(GNB_CONFS["mono"]):
+        return "mono"
+    cu, du = _gnb_pids(GNB_CONFS["cu"]), _gnb_pids(GNB_CONFS["du"])
+    if cu and du:
+        return "cudu"
+    return "cudu-partial" if (cu or du) else "none"
+
+
+def setup_tag():
+    host = os.environ.get("SAR_HOST_TAG") or socket.gethostname()
+    running = running_layout()
+    layout = running if running in ("mono", "cudu") else os.environ.get("SAR_SPLIT", "mono")
+    tag = f"{host}-{layout}"
+    ms, jit = f1_delay()
+    if layout == "cudu" and ms:
+        tag += f"-f1d{ms}" + (f"j{jit}" if jit else "")
+    return tag
+
+
+def describe():
+    oai_dir = os.environ.get("OAI_DIR", str(Path.home() / "openairinterface5g"))
+    radio_conf = GNB_CONFS["du"] if running_layout().startswith("cudu") else GNB_CONFS["mono"]
+    radio_pids = _gnb_pids(radio_conf)
+    ms, jit = f1_delay()
+    gpu = _run(["nvidia-smi", "--query-gpu=name,driver_version",
+                "--format=csv,noheader"])
+    cpu = ""
+    try:
+        cpu = next(l.split(":", 1)[1].strip()
+                   for l in Path("/proc/cpuinfo").read_text().splitlines()
+                   if l.startswith("model name"))
+    except (OSError, StopIteration):
+        pass
+    declared = os.environ.get("SAR_SPLIT")
+    running = running_layout()
+    return {
+        "setup_tag": setup_tag(),
+        "written_utc": datetime.now(timezone.utc).isoformat(),
+        "host": socket.gethostname(),
+        "gnb_layout_declared": declared,
+        "gnb_layout_running": running,
+        "layout_mismatch": declared is not None and running not in (declared, "none"),
+        "f1_delay_ms_one_way": ms if running.startswith("cudu") else None,
+        "f1_jitter_ms": jit if running.startswith("cudu") else None,
+        "radio_process_cpu_affinity": _affinity(radio_pids[0]) if radio_pids else None,
+        "world": os.environ.get("SAR_WORLD", "sar_open_field"),
+        "robots": os.environ.get("SAR_ROBOTS", "alpha,bravo,charlie,delta"),
+        "uplink_cap": os.environ.get("SAR_UL_CAP", "unknown (not set by caller)"),
+        "oai_dir": oai_dir,
+        "oai_commit": _run(["git", "-C", oai_dir, "rev-parse", "--short", "HEAD"]),
+        "sar_sim_commit": _run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO),
+        "sar_sim_dirty": bool(_run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=REPO)),
+        "open5gs": _run(["dpkg-query", "-W", "-f=${Version}", "open5gs"]),
+        "cpu": cpu,
+        "gpu": gpu,
+        "kernel": platform.release(),
+        "os": _run(["lsb_release", "-ds"]),
+    }
+
+
+def write(path, run_id, **extra):
+    d = describe()
+    d["run_id"] = run_id
+    d.update(extra)
+    Path(path).write_text(json.dumps(d, indent=2) + "\n")
+    return d
+
+
+if __name__ == "__main__":
+    if "--tag" in sys.argv[1:]:
+        print(setup_tag())
+    else:
+        print(json.dumps(describe(), indent=2))

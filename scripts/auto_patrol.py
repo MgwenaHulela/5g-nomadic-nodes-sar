@@ -55,6 +55,7 @@ PATROL_LOG = LOG_DIR / f"patrol_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
 
 sys.path.insert(0, str(Path.home() / "sar_sim" / "scripts"))
 from metrics_collector import tail_file, parse_ue_metrics
+import run_setup
 from traffic_streams import TrafficStreams, TCP_TARGET_MBPS
 
 sys.path.insert(0, "/usr/lib/python3/dist-packages")
@@ -1019,9 +1020,42 @@ def _gnb_alive():
     TUNs stay up, the patrol keeps writing rows, and every radio column goes
     quietly to zero. A 5.5 h run then yields hours of rows that look like a
     total blackout but are really "no network existed". Detect it and stop.
+
+    Under the CU/DU split (SAR_SPLIT=cudu) the cell needs BOTH halves: a DU
+    whose CU has died still exists as an nr-softmodem process, so a plain
+    process-name check would pass while the cell is dead. Match each launch
+    by its config file instead.
     """
-    return subprocess.run(["pgrep", "-x", "nr-softmodem"],
+    return _gnb_layout_alive()[1]
+
+
+GNB_CONF_MONO = "gnb.sa.band78.rfsim.conf"
+GNB_CONF_CU = "gnb-cu.f1.conf"
+GNB_CONF_DU = "gnb-du.f1.rfsim.conf"
+
+
+def _softmodem_up(conf):
+    """True if an nr-softmodem launched with this config file is running."""
+    return subprocess.run(["pgrep", "-f", f"nr-softmodem.*{conf}"],
                           capture_output=True).returncode == 0
+
+
+def _gnb_layout_alive():
+    """(layout, alive): layout is 'mono', 'cudu' or 'none'."""
+    if _softmodem_up(GNB_CONF_MONO):
+        return "mono", True
+    cu, du = _softmodem_up(GNB_CONF_CU), _softmodem_up(GNB_CONF_DU)
+    if cu or du:
+        return "cudu", cu and du
+    return "none", False
+
+
+def _gnb_state_str():
+    """Which part of the gNB is missing, for the abort message."""
+    if _gnb_layout_alive()[0] == "cudu":
+        return (f"CU {'up' if _softmodem_up(GNB_CONF_CU) else 'DOWN'}, "
+                f"DU {'up' if _softmodem_up(GNB_CONF_DU) else 'DOWN'}")
+    return "no nr-softmodem process"
 
 
 def _tun_present(tun, ns):
@@ -1850,8 +1884,8 @@ def free_roam_both(speed_ms=1.0, duration_s=180, tick_s=0.1, vary_uav=False):
                     probe_busy.clear()
 
                 if not _gnb_alive():
-                    print("FATAL: gNB process is gone — aborting this run.",
-                          flush=True)
+                    print(f"FATAL: gNB is gone ({_gnb_state_str()}) — "
+                          "aborting this run.", flush=True)
                     raise SystemExit(3)
 
                 end_pos = {r: current_pos(ROBOT_SPEC[r]["model"], start_pos[r])
@@ -2247,13 +2281,22 @@ def research_run(speed_ms=1.0, duration_s=RESEARCH_DURATION_S,
         _gz_node = GzNode()
 
     seed_used = random.randrange(2 ** 31) if seed is None else int(seed)
-    run_id = run_id or f"{WORLD}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    run_id = run_id or (f"{run_setup.setup_tag()}_{WORLD}_"
+                        f"{datetime.now().strftime('%Y%m%d_%H%M%S')}")
     # Separate streams per actor — see the docstring on why the global
     # `random` module will not do here.
     rng_gnb = random.Random(seed_used ^ 0xA5A5A5)
     rng_bot = random.Random(seed_used ^ 0x5A5A5A)
     print(f"[research] run_id={run_id} seed={seed_used} world={WORLD}",
           flush=True)
+    # Record which testbed setup this run is on (gNB layout, F1 delay, OAI
+    # commit, CPU pinning, host) so runs from different setups are never
+    # pooled. See scripts/run_setup.py.
+    setup_path = LOG_DIR / f"setup_{run_id}.json"
+    setup = run_setup.write(setup_path, run_id, seed=seed_used, policy=policy)
+    print(f"[research] setup={setup['setup_tag']} -> {setup_path.name}"
+          + ("  WARNING: SAR_SPLIT disagrees with the running gNB layout"
+             if setup["layout_mismatch"] else ""), flush=True)
 
     # Separate stream for action sampling so that, for a given seed, the robot
     # headings do not shift when the gNB policy changes.
@@ -3052,10 +3095,11 @@ def research_run(speed_ms=1.0, duration_s=RESEARCH_DURATION_S,
                           flush=True)
                     raise SystemExit(4)
                 if not _gnb_alive():
-                    print("FATAL: gNB process is gone — the cell no longer "
-                          "exists. Aborting this run so the campaign does not "
-                          "record hours of empty rows. Check /tmp/gnb.log for "
-                          "an AssertFatal near the end.", flush=True)
+                    print(f"FATAL: gNB is gone ({_gnb_state_str()}) — the "
+                          "cell no longer exists. Aborting this run so the "
+                          "campaign does not record hours of empty rows. Check "
+                          "/tmp/gnb.log (and /tmp/gnb_cu.log under the CU/DU "
+                          "split) for an AssertFatal near the end.", flush=True)
                     raise SystemExit(3)
 
                 end_pos = {r: current_pos(ROBOT_SPEC[r]["model"], start_pos[r])

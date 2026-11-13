@@ -183,7 +183,9 @@ def act_status():
         ("Gazebo server", "gz [s]im -"),
         ("Gazebo GUI", "gz sim -[g]"),
         ("channel bridge", "channel_[b]ridge.py"),
-        ("gNB (nr-softmodem)", "nr-[s]oftmodem"),
+        ("gNB (nr-softmodem)", "nr-[s]oftmodem.*gnb.sa.band78"),
+        ("gNB-CU (F1 split)", "nr-[s]oftmodem.*gnb-cu.f1"),
+        ("gNB-DU (F1 split)", "nr-[s]oftmodem.*gnb-du.f1"),
         ("UEs (nr-uesoftmodem)", "nr-[u]esoftmodem"),
         ("patrol", "auto_[p]atrol.py"),
     ]
