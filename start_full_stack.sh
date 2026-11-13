@@ -29,7 +29,9 @@ fi
 find "$(cd "$(dirname "$0")" && pwd)/scripts" -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
 
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
-OAI_DIR="$HOME/openairinterface5g"
+# OAI tree with the built softmodems; set OAI_DIR to override (exported so
+# restart_ran.sh and auto_patrol.py use the same tree).
+export OAI_DIR="${OAI_DIR:-$HOME/openairinterface5g}"
 
 # World selector: SAR_WORLD picks the Gazebo world (default open field).
 # The generated worlds share their obstacle geometry with channel_bridge.py,

@@ -9,9 +9,9 @@
 #
 set -uo pipefail
 
-OAI_DIR=/home/innocentmsc/openairinterface5g
+OAI_DIR="${OAI_DIR:-$HOME/openairinterface5g}"   # override with OAI_DIR=/path/to/oai
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scripts/robots.env"
-CONF_DIR=/home/innocentmsc/sar_sim/oai_configs
+CONF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/oai_configs"
 UE_ARGS="-r 106 --numerology 1 --band 78 -C 3319680000 --ssb 516"
 
 die() { echo "ABORT: $1"; exit 1; }
@@ -52,7 +52,11 @@ else
 fi
 
 echo "== 4. Start gNB =="
-cd "$OAI_DIR" || die "OAI dir not found"
+cd "$OAI_DIR" || die "OAI dir not found: $OAI_DIR"
+for b in nr-softmodem nr-uesoftmodem; do
+  [ -x "cmake_targets/ran_build/build/$b" ] || die "$b not built under $OAI_DIR"
+done
+echo "  OAI tree: $OAI_DIR ($(git -C "$OAI_DIR" rev-parse --short HEAD 2>/dev/null || echo no-git))"
 nohup ./cmake_targets/ran_build/build/nr-softmodem \
   --rfsim -O "$CONF_DIR/gnb.sa.band78.rfsim.conf" --telnetsrv \
   > /tmp/gnb.log 2>&1 &

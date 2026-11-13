@@ -19,7 +19,7 @@ sudo pkill -f nr-softmodem
 sleep 2
 
 # Restart gNB with new channel config
-cd ~/openairinterface5g/cmake_targets/ran_build/build
+cd "${OAI_DIR:-$HOME/openairinterface5g}/cmake_targets/ran_build/build" || exit 1
 sudo ./nr-softmodem --rfsim \
     -O ~/sar_sim/oai_configs/gnb.sa.band78.rfsim.conf \
     2>&1 | tee /tmp/oai_gnb.log &

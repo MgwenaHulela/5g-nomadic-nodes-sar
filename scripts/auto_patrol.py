@@ -41,6 +41,7 @@ import math
 import os
 import random
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -568,7 +569,7 @@ def action_to_target(action, pose, rng, weakest_xy=None,
 # its unique config path, so its fork-pair goes too); the gNB, the other UE,
 # and the channel bridge keep running untouched. Mirrors restart_ran.sh's
 # per-UE launch line and re-homes the fresh TUN into the robot netns.
-OAI_DIR = str(Path.home() / "openairinterface5g")
+OAI_DIR = os.environ.get("OAI_DIR", str(Path.home() / "openairinterface5g"))
 CONF_DIR = str(Path.home() / "sar_sim" / "oai_configs")
 UE_ARGS = ["-r", "106", "--numerology", "1", "--band", "78",
            "-C", "3319680000", "--ssb", "516"]
@@ -1104,7 +1105,7 @@ def reattach_ue(model):
         pass
 
     # 3. relaunch exactly as restart_ran.sh does (append → keep the UE log history)
-    launch = (f"cd {OAI_DIR} && nohup ./cmake_targets/ran_build/build/nr-uesoftmodem "
+    launch = (f"cd {shlex.quote(OAI_DIR)} && nohup ./cmake_targets/ran_build/build/nr-uesoftmodem "
               f"--telnetsrv --rfsim -O {CONF_DIR}/{conf} {' '.join(UE_ARGS)} "
               f">> {log} 2>&1 &")
     subprocess.run(["bash", "-c", launch])
