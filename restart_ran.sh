@@ -1,9 +1,19 @@
 #!/usr/bin/env bash
 #
-# restart_ran.sh — clean restart of the OAI RAN (gNB + UE alpha + UE bravo)
-# with hard gates at every step. Core network (Open5GS) is left untouched.
+# restart_ran.sh — clean restart of the OAI RAN (gNB + one UE per robot in
+# SAR_ROBOTS) with hard gates at every step. Core network (Open5GS) is left
+# untouched.
 #
 # Usage: ./restart_ran.sh
+#        SAR_SPLIT=cudu ./restart_ran.sh   # gNB as CU + DU over F1
+#
+# SAR_SPLIT selects the gNB layout:
+#   mono (default)  one nr-softmodem, gnb.sa.band78.rfsim.conf -> /tmp/gnb.log
+#   cudu            CU (gnb-cu.f1.conf, 127.0.0.30) -> /tmp/gnb_cu.log, then
+#                   DU (gnb-du.f1.rfsim.conf, 127.0.0.31) -> /tmp/gnb.log.
+#                   The DU holds rfsim, channelmod (telnet :9091) and the MAC
+#                   stats, so the bridge and every /tmp/gnb.log reader work
+#                   unchanged. Configs come from oai_configs/make_cudu_configs.py.
 #
 # Exits non-zero at the first failed gate rather than continuing blind.
 #
@@ -13,6 +23,12 @@ OAI_DIR="${OAI_DIR:-$HOME/openairinterface5g}"   # override with OAI_DIR=/path/t
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scripts/robots.env"
 CONF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/oai_configs"
 UE_ARGS="-r 106 --numerology 1 --band 78 -C 3319680000 --ssb 516"
+SPLIT="${SAR_SPLIT:-mono}"
+case "$SPLIT" in
+  mono) GNB_LAUNCHES=1 ;;
+  cudu) GNB_LAUNCHES=2 ;;
+  *) echo "ABORT: SAR_SPLIT must be mono or cudu (got '$SPLIT')"; exit 1 ;;
+esac
 
 die() { echo "ABORT: $1"; exit 1; }
 gate() { echo "  gate: $1"; }
@@ -57,11 +73,36 @@ for b in nr-softmodem nr-uesoftmodem; do
   [ -x "cmake_targets/ran_build/build/$b" ] || die "$b not built under $OAI_DIR"
 done
 echo "  OAI tree: $OAI_DIR ($(git -C "$OAI_DIR" rev-parse --short HEAD 2>/dev/null || echo no-git))"
-nohup ./cmake_targets/ran_build/build/nr-softmodem \
-  --rfsim -O "$CONF_DIR/gnb.sa.band78.rfsim.conf" --telnetsrv \
-  > /tmp/gnb.log 2>&1 &
-sleep 10
-pgrep -f nr-softmodem >/dev/null || die "gNB died on startup — check /tmp/gnb.log"
+echo "  gNB layout: $SPLIT"
+if [[ "$SPLIT" == "mono" ]]; then
+  nohup ./cmake_targets/ran_build/build/nr-softmodem \
+    --rfsim -O "$CONF_DIR/gnb.sa.band78.rfsim.conf" --telnetsrv \
+    > /tmp/gnb.log 2>&1 &
+  sleep 10
+  pgrep -f nr-softmodem >/dev/null || die "gNB died on startup — check /tmp/gnb.log"
+else
+  for c in gnb-cu.f1.conf gnb-du.f1.rfsim.conf; do
+    [[ -f "$CONF_DIR/$c" ]] || die "$c missing — run oai_configs/make_cudu_configs.py"
+  done
+  nohup ./cmake_targets/ran_build/build/nr-softmodem \
+    -O "$CONF_DIR/gnb-cu.f1.conf" --telnetsrv \
+    > /tmp/gnb_cu.log 2>&1 &
+  sleep 5
+  pgrep -f "gnb-cu.f1.conf" >/dev/null || die "CU died on startup — check /tmp/gnb_cu.log"
+  gate "CU running"
+  nohup ./cmake_targets/ran_build/build/nr-softmodem \
+    --rfsim -O "$CONF_DIR/gnb-du.f1.rfsim.conf" --telnetsrv \
+    > /tmp/gnb.log 2>&1 &
+  for i in $(seq 1 30); do
+    sleep 1
+    grep -q "Accepting DU" /tmp/gnb_cu.log 2>/dev/null && break
+  done
+  pgrep -f "gnb-du.f1.rfsim.conf" >/dev/null || die "DU died on startup — check /tmp/gnb.log"
+  pgrep -f "gnb-cu.f1.conf" >/dev/null || die "CU died after DU start — check /tmp/gnb_cu.log"
+  grep -q "Accepting DU" /tmp/gnb_cu.log || die "no F1 Setup within 30 s — check /tmp/gnb_cu.log and /tmp/gnb.log"
+  gate "F1 up (CU accepted DU)"
+  sleep 5
+fi
 ss -ltn | grep -q ":4043 " || die "gNB up but rfsim port 4043 not listening"
 gate "gNB running, rfsim listening"
 
@@ -90,14 +131,16 @@ done
 echo "== 7. Final process-count gate =="
 # NOTE: this OAI build forks a companion process per softmodem (observed:
 # every launch yields exactly 2 processes with consecutive PIDs). So one
-# gNB = 2 processes, and N UEs = 2N processes.
+# gNB launch = 2 processes (CU + DU = 4), and N UEs = 2N processes.
+GNB_EXPECT=$((GNB_LAUNCHES * 2))
 UE_EXPECT=$((ROBOT_COUNT * 2))
 GNB_N=$(pgrep -c nr-softmodem)
 UE_N=$(pgrep -c nr-uesoftmodem)
-[[ "$GNB_N" -eq 2 ]] || die "expected 2 gNB processes (1 launch x fork pair), found $GNB_N"
+[[ "$GNB_N" -eq "$GNB_EXPECT" ]] || \
+  die "expected $GNB_EXPECT gNB processes ($GNB_LAUNCHES launch(es) x fork pair), found $GNB_N"
 [[ "$UE_N" -eq "$UE_EXPECT" ]] || \
   die "expected $UE_EXPECT UE processes ($ROBOT_COUNT launches x fork pair), found $UE_N"
-gate "1 gNB launch + $ROBOT_COUNT UE launches (fork pairs accounted for), no extras"
+gate "$GNB_LAUNCHES gNB launch(es) ($SPLIT) + $ROBOT_COUNT UE launches (fork pairs accounted for), no extras"
 
 echo "== 8. Full verification =="
 cd ~/sar_sim || die "sar_sim dir not found"

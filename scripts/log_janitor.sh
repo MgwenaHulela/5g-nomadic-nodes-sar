@@ -20,7 +20,7 @@ CAP_BYTES=$((5 * 1024 * 1024 * 1024))   # 5 GB per file
 # exists precisely to stop that (it was written after logs filled the root
 # filesystem on 2026-07-11), so it has to follow the roster.
 SAR_ROBOTS="${SAR_ROBOTS:-alpha,bravo,charlie,delta}"
-FILES="/tmp/gnb.log"
+FILES="/tmp/gnb.log /tmp/gnb_cu.log"   # gnb_cu.log exists only under SAR_SPLIT=cudu
 IFS=',' read -r -a _ROBOTS <<< "$SAR_ROBOTS"
 for _r in "${_ROBOTS[@]}"; do FILES="$FILES /tmp/ue_${_r}.log"; done
 
