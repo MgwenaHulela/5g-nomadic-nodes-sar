@@ -1,50 +1,102 @@
 #!/usr/bin/env bash
 #
-# verify_stack.sh — read-only post-launch verification of the OAI RAN.
-# Does NOT start, stop, or restart anything. Checks that both UE TUN
-# interfaces exist, reports their SMF-assigned IPs, warns if Gazebo isn't
-# running (bridge will have no poses), confirms alpha<->bravo connectivity
-# over the air, and prints the current set of attached RNTIs from the gNB log.
+# verify_stack.sh — read-only verification of the running stack.
+# Does NOT start, stop, or restart anything.
 #
-# Called automatically as the final gate in restart_ran.sh, and can also be
-# run standalone at any time to check current stack health, e.g. before
-# kicking off soak_test.sh.
+# Works at both points it is used:
+#   * inside restart_ran.sh, before the robots are moved into their network
+#     namespaces (every oaitun_* is still in the root namespace), and
+#   * standalone after start_full_stack.sh, when each robot's TUN lives in
+#     its own namespace (robot_<name>, see scripts/robots.env).
+# For each robot in SAR_ROBOTS it finds the TUN in whichever namespace holds
+# it, checks the core-assigned address and pings over the air. It also checks
+# the gNB and UE processes and, when the channel bridge is running, that it is
+# writing fresh rows (a run with ploss never applied is void).
 #
-# Usage: ./verify_stack.sh
+# Usage: ./verify_stack.sh        (namespace checks need SAR_SUDO_PASS or
+#                                  passwordless sudo)
 #
 # Exits non-zero (with a FATAL message) at the first hard failure.
 #
 set -uo pipefail
 
-UE_ALPHA_TUN=oaitun_ue1
-UE_BRAVO_TUN=oaitun_ue1p2
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+source "$SELF_DIR/scripts/robots.env"
 GNB_LOG=/tmp/gnb.log
+CORE_GW=10.45.0.1
+BRIDGE_CSV="$SELF_DIR/logs/channel_bridge_log.csv"
 
-die() { echo "FATAL: $1"; exit 1; }
+die()  { echo "FATAL: $1"; exit 1; }
+warn() { echo "  WARNING: $1"; }
+asroot() {
+  if [[ -n "${SAR_SUDO_PASS:-}" ]]; then
+    echo "$SAR_SUDO_PASS" | sudo -S -p '' "$@"
+  else
+    sudo -n "$@"
+  fi
+}
 
-echo "== Pre-flight checks =="
-
-ip addr show "$UE_ALPHA_TUN" >/dev/null 2>&1 || die "$UE_ALPHA_TUN missing — stack not up? Run restart_ran.sh"
-ip addr show "$UE_BRAVO_TUN" >/dev/null 2>&1 || die "$UE_BRAVO_TUN missing — stack not up? Run restart_ran.sh"
-
-ALPHA_IP=$(ip -4 addr show "$UE_ALPHA_TUN" | grep -oP 'inet \K[\d.]+')
-BRAVO_IP=$(ip -4 addr show "$UE_BRAVO_TUN" | grep -oP 'inet \K[\d.]+')
-[[ -n "$ALPHA_IP" ]] || die "$UE_ALPHA_TUN has no IPv4 address — PDU session incomplete?"
-[[ -n "$BRAVO_IP" ]] || die "$UE_BRAVO_TUN has no IPv4 address — PDU session incomplete?"
-
-echo "  alpha: $UE_ALPHA_TUN $ALPHA_IP"
-echo "  bravo: $UE_BRAVO_TUN $BRAVO_IP"
-
+echo "== Processes =="
+pgrep -f nr-softmodem >/dev/null || die "gNB (nr-softmodem) not running"
+# Each OAI modem shows up as a fork pair, hence /2.
+UE_PROCS=$(( $(pgrep -c -f nr-uesoftmodem || true) / 2 ))
+echo "  gNB running, $UE_PROCS UE(s) for $ROBOT_COUNT robot(s)"
+[[ "$UE_PROCS" -ge "$ROBOT_COUNT" ]] || die "only $UE_PROCS UE modem(s) for $ROBOT_COUNT robots"
 if ! pgrep -f "gz sim" >/dev/null 2>&1; then
-  echo "  WARNING: no 'gz sim' process found — is Gazebo running? Bridge will wait for poses."
+  warn "no Gazebo server found — the bridge will have no poses"
 fi
 
-ping -I "$ALPHA_IP" -c 2 -W 2 "$BRAVO_IP" >/dev/null 2>&1 || die "alpha->bravo ping failed — check RRC/RLC state, not just TUN presence"
+echo "== Robots (TUN, address, over-air ping to core $CORE_GW) =="
+FIRST_IP=""
+for r in "${ROBOT_NAMES[@]}"; do
+  tun=${ROBOT_TUN[$r]}; ns=${ROBOT_NS[$r]}; want=${ROBOT_UE_IP[$r]}
+  if ip addr show "$tun" >/dev/null 2>&1; then
+    where=root
+    ip_now=$(ip -4 addr show "$tun" | grep -oP 'inet \K[\d.]+')
+  elif ip netns list 2>/dev/null | grep -qw "$ns"; then
+    where=$ns
+    ip_now=$(asroot ip netns exec "$ns" ip -4 addr show "$tun" 2>/dev/null | grep -oP 'inet \K[\d.]+') \
+      || die "$r: $tun not found in root namespace or in $ns (or sudo failed)"
+  else
+    die "$r: $tun missing and no namespace $ns — stack not up? Run start_full_stack.sh"
+  fi
+  [[ -n "$ip_now" ]] || die "$r: $tun has no IPv4 address — PDU session incomplete?"
+  [[ "$ip_now" == "$want" ]] || warn "$r: $tun has $ip_now, robots.env expects $want (attach order?)"
+
+  if [[ "$where" == root ]]; then
+    # Root namespace: restart_ran.sh's policy routing sends UE-sourced
+    # traffic over the air; ping the first robot from each other one.
+    if [[ -z "$FIRST_IP" ]]; then
+      FIRST_IP=$ip_now; result="(reference)"
+    else
+      ping -I "$ip_now" -c 2 -W 2 "$FIRST_IP" >/dev/null 2>&1 \
+        || die "$r: ping $ip_now -> $FIRST_IP failed — check RRC/RLC state, not just TUN presence"
+      result="ping OK"
+    fi
+  else
+    asroot ip netns exec "$ns" ping -c 2 -W 2 "$CORE_GW" >/dev/null 2>&1 \
+      || die "$r: ping $CORE_GW from $ns failed — check RRC/RLC state, not just TUN presence"
+    result="ping OK"
+  fi
+  printf '  %-8s %-13s %-14s ns=%-14s %s\n' "$r" "$tun" "$ip_now" "$where" "$result"
+done
 echo "  connectivity OK"
+
+if pgrep -f channel_bridge.py >/dev/null 2>&1; then
+  echo "== Channel bridge =="
+  [[ -s "$BRIDGE_CSV" ]] || die "bridge running but $BRIDGE_CSV is empty — no poses yet, or telnet to OAI failed (see /tmp/ch_bridge.log)"
+  age=$(( $(date +%s) - $(stat -c %Y "$BRIDGE_CSV") ))
+  [[ "$age" -le 10 ]] || die "bridge CSV last written ${age}s ago — bridge stalled"
+  if grep -q "connect failed" /tmp/ch_bridge.log 2>/dev/null; then
+    warn "telnet connect failures in /tmp/ch_bridge.log — is libtelnetsrv built?"
+  fi
+  echo "  bridge writing rows (last ${age}s ago)"
+fi
 
 RNTIS=$(grep -oP "UE \K[0-9a-f]{4}" "$GNB_LOG" 2>/dev/null | sort -u | tr '\n' ' ')
 if [[ -z "$RNTIS" ]]; then
-  echo "  WARNING: no RNTIs found in $GNB_LOG — gNB log may have rotated or UEs never attached at MAC layer"
+  warn "no RNTIs found in $GNB_LOG — gNB log may have rotated or UEs never attached at MAC layer"
 else
-  echo "  starting RNTIs: $RNTIS"
+  echo "  RNTIs seen in gNB log: $RNTIS"
 fi
+echo "== Stack OK =="
