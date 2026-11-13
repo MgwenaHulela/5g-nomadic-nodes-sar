@@ -131,6 +131,29 @@ TB3_DESC="$HOME/turtlebot3_ws/src/turtlebot3/turtlebot3_description"
 [[ -d "$TB3_MODELS" ]] || die "TurtleBot3 models dir not found: $TB3_MODELS"
 export GZ_SIM_RESOURCE_PATH="${SELF_DIR}/models:${PX4_MODELS}:${TB3_MODELS}:${TB3_DESC}:${GZ_SIM_RESOURCE_PATH:-}"
 
+# UAV flight: SAR_UAV=static (default) teleports a static x500 (every run
+# before 2026-11-14); SAR_UAV=px4 flies a real x500 under PX4 SITL
+# (~/PX4-Autopilot, scripts/uav_px4.py): wind, inertia, battery swaps.
+# Gazebo then runs a generated world copy WITHOUT the static sar_uav (PX4
+# attaches by name) and with wind (worlds/make_px4_world.py).
+UAV_MODE="${SAR_UAV:-static}"
+PX4_DIR="${PX4_DIR:-$HOME/PX4-Autopilot}"
+WORLD_FILE="$SELF_DIR/worlds/$WORLD.sdf"
+case "$UAV_MODE" in
+  static) ;;
+  px4)
+    [[ -x "$PX4_DIR/build/px4_sitl_default/bin/px4" ]] || die "PX4 not built in $PX4_DIR"
+    python3 "$SELF_DIR/worlds/make_px4_world.py" "$WORLD_FILE" /tmp/sar_px4 \
+      || die "make_px4_world.py failed"
+    WORLD_FILE="/tmp/sar_px4/$WORLD.sdf"
+    export GZ_SIM_RESOURCE_PATH="/tmp/sar_px4/models:$PX4_DIR/Tools/simulation/gz/models:$GZ_SIM_RESOURCE_PATH"
+    export GZ_SIM_SYSTEM_PLUGIN_PATH="$PX4_DIR/build/px4_sitl_default/src/modules/simulation/gz_plugins${GZ_SIM_SYSTEM_PLUGIN_PATH:+:$GZ_SIM_SYSTEM_PLUGIN_PATH}"
+    ;;
+  *) die "SAR_UAV must be static or px4 (got '$UAV_MODE')" ;;
+esac
+# A PX4 left from an earlier start would attach to the new world's drone.
+pkill -f "px4_sitl_default/bi[n]/px4" 2>/dev/null && sleep 1
+
 # Always kill any stray/stale gz sim instance first — a manually-started
 # instance (wrong flags, wrong world path, or just stale state) would
 # otherwise get silently reused, and the rest of this script would think
@@ -164,7 +187,7 @@ if [[ "${SAR_GZ_NVIDIA:-1}" == "1" ]] && nvidia-smi -L >/dev/null 2>&1 \
   export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
   ok "Gazebo rendering routed to the NVIDIA GPU"
 fi
-gz sim -r -s "$SELF_DIR/worlds/$WORLD.sdf" -v 1 &>/tmp/gz_sim.log &
+gz sim -r -s "$WORLD_FILE" -v 1 &>/tmp/gz_sim.log &
 GZ_PID=$!
 for i in $(seq 1 15); do
   sleep 1
@@ -216,7 +239,30 @@ spawn_model() {
   echo "  $name spawned"
 }
 
-spawn_model sar_uav "$UAV_SDF" 0 0 40
+if [[ "$UAV_MODE" == px4 ]]; then
+  # Real x500 on the ground at home; PX4 attaches to it by name, gets its
+  # own MAVLink link (14600 -> ground 127.0.0.30:14601, delayed with F1 by
+  # scripts/f1_delay.sh), then takes off and holds before the bridge starts.
+  spawn_model sar_uav /tmp/sar_px4/models/x500_sar/model.sdf 0 0 0.25
+  sleep 2
+  ( cd "$PX4_DIR" && PX4_GZ_STANDALONE=1 PX4_SYS_AUTOSTART=4001 PX4_SIM_MODEL=gz_x500 \
+      PX4_GZ_MODEL_NAME=sar_uav PX4_GZ_WORLD="$WORLD" \
+      setsid nohup ./build/px4_sitl_default/bin/px4 -i 0 -d > /tmp/px4.log 2>&1 < /dev/null & )
+  sleep 6
+  pgrep -f "px4_sitl_default/bi[n]/px4" >/dev/null || die "PX4 died on start — check /tmp/px4.log"
+  ( cd "$PX4_DIR" && ./build/px4_sitl_default/bin/px4-mavlink --instance 0 start \
+      -u 14600 -o 14601 -t 127.0.0.30 -m onboard -r 400000 ) >/dev/null \
+    || die "could not start PX4's ground MAVLink link"
+  timeout 240 python3 "$SELF_DIR/scripts/uav_px4.py" takeoff --alt "${SAR_PX4_ALT:-40}" \
+      2>&1 | grep "^\[px4\]" | sed 's/^/  /'
+  ALT=$(timeout 30 python3 "$SELF_DIR/scripts/uav_px4.py" status 2>/dev/null \
+        | grep -oP "pos \([^,]+, [^,]+, \K[0-9.]+")
+  [[ -n "$ALT" ]] && python3 -c "import sys; sys.exit(0 if float('$ALT') > ${SAR_PX4_ALT:-40} - 5 else 1)" \
+    || die "PX4 takeoff failed (altitude '${ALT:-?}') — check /tmp/px4.log"
+  ok "PX4 x500 airborne at ${ALT%.*} m (wind ${SAR_WIND_MS:-5} m/s)"
+else
+  spawn_model sar_uav "$UAV_SDF" 0 0 40
+fi
 sleep 1
 EXPECT_MODELS=(sar_uav)
 for r in "${ROBOT_NAMES[@]}"; do

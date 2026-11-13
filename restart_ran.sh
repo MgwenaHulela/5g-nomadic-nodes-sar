@@ -60,7 +60,21 @@ case "$CHANNEL" in
       UE_CHAN_OF[$r]="--channelmod.modellist_ue_$r.[0].type TDL_A --channelmod.modellist_ue_$r.[0].ds_tdl $DS_S"
     done
     ;;
-  *) echo "ABORT: SAR_CHANNEL must be awgn or tdl (got '$CHANNEL')"; exit 1 ;;
+  flat)
+    # 1-tap Rayleigh/Rician fading (no delay spread): same runtime LoS/NLoS
+    # (riceanf) and Doppler (forgetf) control as tdl, ~AWGN's CPU cost.
+    # tdl itself segfaults the UE at OAI 09c9bb998f (librfsimulator,
+    # rfsimulator_read_beams, also with the redraw off; 14 Nov) and is a
+    # 121-tap filter per link at 100 ns, too slow for one radio thread.
+    export SAR_RFSIM_REGEN_US="${SAR_RFSIM_REGEN_US:-1000}"
+    for i in 0 1 2 3 4; do
+      GNB_CHAN+=("--channelmod.modellist_sar.[$i].type" Rayleigh1)
+    done
+    for r in "${ROBOT_NAMES[@]}"; do
+      UE_CHAN_OF[$r]="--channelmod.modellist_ue_$r.[0].type Rayleigh1"
+    done
+    ;;
+  *) echo "ABORT: SAR_CHANNEL must be awgn, flat or tdl (got '$CHANNEL')"; exit 1 ;;
 esac
 NCPU=$(nproc --all)   # --all: nproc alone counts only CPUs this (possibly pinned) shell may use
 if [[ "$RADIO_CPU" == none ]]; then
@@ -122,7 +136,7 @@ for b in nr-softmodem nr-uesoftmodem; do
   [ -x "cmake_targets/ran_build/build/$b" ] || die "$b not built under $OAI_DIR"
 done
 echo "  OAI tree: $OAI_DIR ($(git -C "$OAI_DIR" rev-parse --short HEAD 2>/dev/null || echo no-git))"
-echo "  gNB layout: $SPLIT, channel: $CHANNEL${SAR_RFSIM_REGEN_US:+ (fading redraw ${SAR_RFSIM_REGEN_US} us, TDL-A ds ${SAR_TDL_DS_NS:-100} ns)}"
+echo "  gNB layout: $SPLIT, channel: $CHANNEL${SAR_RFSIM_REGEN_US:+ (fading redraw ${SAR_RFSIM_REGEN_US} us)}"
 if [[ "$SPLIT" == "mono" ]]; then
   nohup "${OAI_PIN[@]}" ./cmake_targets/ran_build/build/nr-softmodem \
     --rfsim -O "$CONF_DIR/gnb.sa.band78.rfsim.conf" --telnetsrv "${RU_PIN[@]}" "${GNB_CHAN[@]}" \

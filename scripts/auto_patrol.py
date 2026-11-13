@@ -431,6 +431,10 @@ RESEARCH_PHASE1_S = 3 * 3600
 GNB_XY_BOUND = 60.0             # gNB random-walk box: x, y in [-60, 60] m
 GNB_Z_MIN, GNB_Z_MAX = 20.0, 60.0
 GNB_WALK_SPEED = 3.0            # m/s glide toward each fresh random 3D target
+# SAR_UAV=static (default): teleported static x500. SAR_UAV=px4: real flight
+# under PX4 (scripts/uav_px4.py); GNB_WALK_SPEED then does not apply — PX4's
+# own speed limits, acceleration and the wind decide how the drone moves.
+UAV_MODE = os.environ.get("SAR_UAV", "static")
 
 # ── Excitation policy (brief 6.1) ────────────────────────────────────────────
 # The two-phase research run only ever produces two gNB behaviours: a hold at
@@ -1724,6 +1728,9 @@ def free_roam_both(speed_ms=1.0, duration_s=180, tick_s=0.1, vary_uav=False):
             gz_set_pose(ROBOT_SPEC[r]["model"], *ROBOT_SPEC[r]["start"],
                         GROUND_Z)
     if vary_uav:
+        if UAV_MODE == "px4":
+            raise SystemExit("FATAL: --vary-uav teleports the UAV; with SAR_UAV=px4 "
+                             "use --research (PX4 flies the drone)")
         gz_set_pose("sar_uav", *UAV_SCHEDULE[0])
     time.sleep(2)
 
@@ -2298,6 +2305,24 @@ def research_run(speed_ms=1.0, duration_s=RESEARCH_DURATION_S,
           + ("  WARNING: SAR_SPLIT disagrees with the running gNB layout"
              if setup["layout_mismatch"] else ""), flush=True)
 
+    # UAV flight (SAR_UAV): "static" teleports the static x500 (gz set_pose);
+    # "px4" flies the real x500 under PX4 (start_full_stack.sh took off) via
+    # scripts/uav_px4.py, logging 1 Hz flight telemetry for this run.
+    uav = None
+    if UAV_MODE == "px4":
+        # MAVSDK runs in a child process: its protobuf clashes with gz.*
+        from uav_px4_client import Px4UavClient
+        uav = Px4UavClient(telemetry_csv=str(LOG_DIR / f"px4_telemetry_{run_id}.csv"),
+                           log=lambda m: print(m, flush=True))
+        uav.engage()
+
+    def uav_place(x, y, z):
+        """Put the gNB drone at (x, y, z): fly there (px4) or teleport."""
+        if uav is not None:
+            uav.goto(x, y, z)
+        else:
+            gz_set_pose("sar_uav", x, y, z)
+
     # Separate stream for action sampling so that, for a given seed, the robot
     # headings do not shift when the gNB policy changes.
     rng_act = random.Random(seed_used ^ 0xC3C3C3)
@@ -2400,7 +2425,7 @@ def research_run(speed_ms=1.0, duration_s=RESEARCH_DURATION_S,
     # one-time placement at start positions
     for r in ROBOTS:
         gz_set_pose(ROBOT_SPEC[r]["model"], start0[r][0], start0[r][1], GROUND_Z)
-    gz_set_pose("sar_uav", gnb_x0, gnb_y0, static_z)
+    uav_place(gnb_x0, gnb_y0, static_z)
     time.sleep(2)
     # poll briefly for the first gNB pose before warning — the pose topic can
     # take a moment to deliver the first sample after (re)subscribing, so a
@@ -2434,7 +2459,14 @@ def research_run(speed_ms=1.0, duration_s=RESEARCH_DURATION_S,
         """Glide the gNB from `frm` to the target at GNB_WALK_SPEED.
 
         Returns the pose actually reached — `frm` if the run was stopped
-        mid-glide, so the caller never records a target it did not arrive at."""
+        mid-glide, so the caller never records a target it did not arrive at.
+        Under SAR_UAV=px4 the drone FLIES there under PX4 (its own speed,
+        wind, battery swaps) and the position PX4 reports is returned."""
+        if uav is not None:
+            if not running.is_set():
+                return frm
+            reached = uav.goto(tx, ty, tz)
+            return tuple(reached) if reached else frm
         x, y, z = frm
         dist = math.sqrt((tx - x) ** 2 + (ty - y) ** 2 + (tz - z) ** 2)
         steps = max(1, int(dist / (GNB_WALK_SPEED * tick_s)))
@@ -2505,7 +2537,7 @@ def research_run(speed_ms=1.0, duration_s=RESEARCH_DURATION_S,
         """Phase 1: hold. Phase 2: continuous 3D random walk (no dwell).
         In the indoor world the drone is projected OUTSIDE the building
         footprint so the O2I penetration path is real."""
-        gz_set_pose("sar_uav", gnb_x0, gnb_y0, static_z)
+        uav_place(gnb_x0, gnb_y0, static_z)
         with action_lock:
             gnb_action.update(action="hold", tx=round(gnb_x0, 1),
                               ty=round(gnb_y0, 1), tz=round(static_z, 1))

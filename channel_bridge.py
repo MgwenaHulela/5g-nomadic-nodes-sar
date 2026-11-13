@@ -100,6 +100,9 @@ def select_channel_type(los_p):
 #   NOTE: until then this bridge LOGGED ch_type TDL_D/TDL_A and a forgetfact
 #   in channel_bridge_log.csv but never applied them; every link was AWGN.
 #   From now on those two columns log what is actually applied.
+# SAR_CHANNEL=flat: every link 1-tap Rayleigh1, driven exactly like tdl below
+#   (riceanf for LoS/NLoS, forgetf for Doppler) but with no delay spread.
+#   tdl segfaults the UE at OAI 09c9bb998f, so flat is the usable mode.
 # SAR_CHANNEL=tdl: restart_ran.sh starts every link as 3GPP TDL-A with
 #   SAR_TDL_DS_NS delay spread, and sets SAR_RFSIM_REGEN_US so the patched
 #   rfsim (oai_patches/rfsim_fading_regen.patch) redraws the fading every
@@ -594,7 +597,7 @@ def main():
                 if CHANNEL_MODE == "awgn":
                     ch_type, forgetfact, riceanf, fd = "AWGN", None, None, None
                 else:
-                    ch_type = "TDL_A"
+                    ch_type = "TDL_A" if CHANNEL_MODE == "tdl" else "FLAT_RAYLEIGH_RICIAN"
                     riceanf, forgetfact, fd = fading_params(los_p, speed + uav_speed)
                 offset = distance_to_offset(d_3d)
                 ue_data[key] = {

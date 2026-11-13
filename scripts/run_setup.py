@@ -18,6 +18,7 @@ Tag = <host>-<layout>[-f1d<ms>[j<jitter>]]
           disagrees with what is running.
   f1d     F1 one-way delay from scripts/f1_delay.sh (/tmp/sar_f1_delay).
   tdl<ns> fading channel on (SAR_CHANNEL=tdl, delay spread in ns).
+  px4     UAV flown by PX4 SITL (SAR_UAV=px4), not teleported.
   nopin   radio-core pinning switched off (SAR_RADIO_CPU=none).
 """
 import json
@@ -95,6 +96,27 @@ def running_layout():
     return "cudu-partial" if (cu or du) else "none"
 
 
+def _uav():
+    """UAV flight setup (SAR_UAV): static teleport, or PX4 with wind/battery."""
+    mode = os.environ.get("SAR_UAV", "static")
+    d = {"mode": mode}
+    if mode == "px4":
+        px4 = Path(os.environ.get("PX4_DIR", Path.home() / "PX4-Autopilot"))
+        d.update({
+            "px4_version": _run(["git", "-C", str(px4), "describe", "--tags", "--always"]),
+            "wind_ms": float(os.environ.get("SAR_WIND_MS", "5.0")),
+            "wind_from_deg": float(os.environ.get("SAR_WIND_FROM_DEG", "270")),
+            "wind_gust_frac": float(os.environ.get("SAR_WIND_GUST", "0.3")),
+            "endurance_min": float(os.environ.get("SAR_PX4_ENDURANCE_MIN", "18")),
+            "swap_at_pct": float(os.environ.get("SAR_PX4_SWAP_PCT", "25")),
+            "swap_s": float(os.environ.get("SAR_PX4_SWAP_S", "180")),
+            "takeoff_alt_m": float(os.environ.get("SAR_PX4_ALT", "40")),
+            "mavlink": "PX4 udp 14600 -> ground 127.0.0.30:14601 (delayed with F1)",
+            "telemetry_log": "logs/px4_telemetry_<run_id>.csv",
+        })
+    return d
+
+
 def _channel(oai_dir):
     """Small-scale fading setup (SAR_CHANNEL) and whether the rfsim library
     carries the fading-redraw patch (oai_patches/rfsim_fading_regen.patch)."""
@@ -106,8 +128,10 @@ def _channel(oai_dir):
         patched = None
     d = {"mode": mode, "rfsim_regen_patch_in_lib": patched}
     if mode != "awgn":
-        d.update({"model": "TDL-A (LoS via runtime Rician factor)",
-                  "delay_spread_ns": float(os.environ.get("SAR_TDL_DS_NS", "100")),
+        d.update({"model": ("TDL-A (LoS via runtime Rician factor)" if mode == "tdl"
+                            else "flat 1-tap Rayleigh/Rician (LoS via runtime Rician factor)"),
+                  "delay_spread_ns": (float(os.environ.get("SAR_TDL_DS_NS", "100"))
+                                      if mode == "tdl" else 0.0),
                   "regen_us": float(os.environ.get("SAR_RFSIM_REGEN_US", "1000")),
                   "fading_log": "logs/channel_fading_log.csv"})
     return d
@@ -158,8 +182,12 @@ def setup_tag():
     if layout == "cudu" and ms:
         tag += f"-f1d{ms}" + (f"j{jit}" if jit else "")
     ch = os.environ.get("SAR_CHANNEL", "awgn")
-    if ch != "awgn":
-        tag += f"-{ch}{os.environ.get('SAR_TDL_DS_NS', '100')}"
+    if ch == "tdl":
+        tag += f"-tdl{os.environ.get('SAR_TDL_DS_NS', '100')}"
+    elif ch != "awgn":
+        tag += f"-{ch}"
+    if os.environ.get("SAR_UAV", "static") == "px4":
+        tag += "-px4"
     if os.environ.get("SAR_RADIO_CPU") == "none":
         tag += "-nopin"
     return tag
@@ -200,6 +228,7 @@ def describe():
         "uplink_cap": os.environ.get("SAR_UL_CAP", "unknown (not set by caller)"),
         "video": _video(),
         "channel": _channel(oai_dir),
+        "uav": _uav(),
         "oai_dir": oai_dir,
         "oai_commit": _run(["git", "-C", oai_dir, "rev-parse", "--short", "HEAD"]),
         "sar_sim_commit": _run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO),

@@ -190,6 +190,9 @@ def main():
                     help="dataset, licence and citation of the footage")
     ap.add_argument("--keyframes", choices=["periodic", "start-only", "intra-refresh"],
                     default="periodic", help="picture refresh scheme (see above)")
+    ap.add_argument("--resume", action="store_true",
+                    help="ladder: skip rungs already finished (their .meta.json, "
+                         "written last, exists); unfinished rungs are redone")
     ap.add_argument("--ladder", default=None,
                     help="comma-separated Mb/s rungs, e.g. 0.5,1,2,3,4,6,8 "
                          "(--mbps is then ignored)")
@@ -203,7 +206,13 @@ def main():
             sub = argparse.Namespace(**vars(args))
             sub.mbps, sub.ladder = r, None
             sub.out = f"{args.out}_{r:g}M"
-            meta = encode_one(sub)
+            done = Path(sub.out + ".meta.json")
+            if args.resume and done.exists():
+                meta = json.loads(done.read_text())
+                print(f"[encode] resume: {r:g} Mb/s already done "
+                      f"({meta['frames']} frames, mean {meta['mean_mbps']} Mb/s)", flush=True)
+            else:
+                meta = encode_one(sub)
             entries.append({"mbps": r, "trace": os.path.basename(sub.out) + ".trace.csv",
                             "frames": meta["frames"], "mean_mbps": meta["mean_mbps"],
                             "peak_1s_mbps": meta["peak_1s_mbps"]})

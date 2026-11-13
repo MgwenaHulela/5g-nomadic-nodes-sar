@@ -12,7 +12,10 @@
 # between exactly these two addresses (both directions, F1-C SCTP and F1-U
 # GTP) to a netem band. Everything else on lo — rfsim IQ samples on :4043,
 # NG/N3 to Open5GS, telnet, iperf — goes to plain FIFO bands with a large
-# limit, so it is not delayed. Check `status` after a run: drops in the FIFO
+# limit, so it is not delayed. The UAV's MAVLink link (PX4 UDP 14600 <->
+# ground 14601, SAR_UAV=px4) is delayed too, matched by the ground port: in
+# the real system the drone's commands and telemetry share the UAV-to-ground
+# midhaul with F1. Check `status` after a run: drops in the FIFO
 # bands would mean the qdisc itself disturbed rfsim.
 #
 # Delay 0 means "clear": runs without F1 delay have no qdisc on lo at all.
@@ -22,6 +25,7 @@
 #
 set -uo pipefail
 
+MAV_GROUND_PORT=14601
 CU_ADDR=127.0.0.30
 DU_ADDR=127.0.0.31
 STATE=/tmp/sar_f1_delay
@@ -75,8 +79,12 @@ case "${1:-}" in
         match ip src $CU_ADDR/32 match ip dst $DU_ADDR/32 flowid 1:4 || die "filter CU->DU"
     asroot tc filter add dev lo parent 1: protocol ip prio 1 u32 \
         match ip src $DU_ADDR/32 match ip dst $CU_ADDR/32 flowid 1:4 || die "filter DU->CU"
+    asroot tc filter add dev lo parent 1: protocol ip prio 2 u32 \
+        match ip protocol 17 0xff match ip dport $MAV_GROUND_PORT 0xffff flowid 1:4 || die "filter MAVLink up"
+    asroot tc filter add dev lo parent 1: protocol ip prio 2 u32 \
+        match ip protocol 17 0xff match ip sport $MAV_GROUND_PORT 0xffff flowid 1:4 || die "filter MAVLink down"
     echo "$ms $jit" > "$STATE"
-    echo "F1 delay: ${ms} ms one-way (jitter ${jit} ms) between $CU_ADDR and $DU_ADDR"
+    echo "F1 delay: ${ms} ms one-way (jitter ${jit} ms) between $CU_ADDR and $DU_ADDR, and on UAV MAVLink (udp $MAV_GROUND_PORT)"
     ;;
   clear)
     clear_qdisc

@@ -39,3 +39,7 @@ logs/
 # Video traces from scripts/video/encode_trace.py: large, and rebuilt from
 # the footage with one command (see its docstring).
 traces/
+
+# MAVSDK (classic API) + its protobuf, private to scripts/uav_px4.py: on the
+# normal path that protobuf breaks Gazebo python (seen 14 Nov)
+.px4_pylib/

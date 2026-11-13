@@ -1,5 +1,5 @@
 diff --git a/radio/rfsimulator/simulator.cpp b/radio/rfsimulator/simulator.cpp
-index 0acde168f0..ead98ac4f1 100644
+index 0acde168f0..93aede4afd 100644
 --- a/radio/rfsimulator/simulator.cpp
 +++ b/radio/rfsimulator/simulator.cpp
 @@ -162,6 +162,7 @@ typedef struct buffer_s {
@@ -10,7 +10,19 @@ index 0acde168f0..ead98ac4f1 100644
  } buffer_t;
  
  typedef struct {
-@@ -1296,6 +1297,24 @@ static void rfsimulator_read_internal(rfsimulator_state_t *t,
+@@ -565,6 +566,11 @@ static void rfsimulator_readconfig(rfsimulator_state_t *rfsimulator)
+       break;
+     } else if (strcmp(rfsimuParam[p].strlistptr[i], "chanmod") == 0) {
+       init_channelmod();
++      // SAR patch: seed the RNG BEFORE loading the channel list. A fading
++      // model (TDL_x, Rayleigh...) draws random taps while it is created;
++      // upstream only calls randominit() later (device init), so any
++      // non-AWGN model aborted here: "gaussZiggurat(): RNG not initialized".
++      randominit();
+       load_channellist(rfsimulator->tx_num_channels,
+                        rfsimulator->rx_num_channels,
+                        rfsimulator->sample_rate,
+@@ -1296,6 +1302,24 @@ static void rfsimulator_read_internal(rfsimulator_state_t *t,
  
        // fixme: when do we regenerate
        //  it seems legacy behavior is: never in UL, each frame in DL
