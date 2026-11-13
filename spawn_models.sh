@@ -10,9 +10,9 @@ TMP=/tmp/sar_spawn
 mkdir -p $TMP
 
 # Ensure Gazebo can find the model dependencies
-PX4_DIR="/home/innocentmsc/Desktop/Msc-Research/simulation/PX4-gazebo-models/models"
-TB3_DIR="/home/innocentmsc/turtlebot3_ws/src/turtlebot3_simulations/turtlebot3_gazebo/models"
-TB3_DESC_DIR="/home/innocentmsc/turtlebot3_ws/src/turtlebot3/turtlebot3_description"
+PX4_DIR="${HOME}/Desktop/Msc-Research/simulation/PX4-gazebo-models/models"
+TB3_DIR="${HOME}/turtlebot3_ws/src/turtlebot3_simulations/turtlebot3_gazebo/models"
+TB3_DESC_DIR="${HOME}/turtlebot3_ws/src/turtlebot3/turtlebot3_description"
 
 export GZ_SIM_RESOURCE_PATH="${PX4_DIR}:${TB3_DIR}:${TB3_DESC_DIR}:${GZ_SIM_RESOURCE_PATH}"
 

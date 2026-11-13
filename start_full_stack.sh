@@ -75,8 +75,10 @@ else
   ok "MongoDB started"
 fi
 
-# 1b. Open5GS core (minimum: NRF, AMF, SMF, UPF, AUSF, UDM, UDR)
-for svc in nrfd amfd smfd upfd ausfd udmd udrd; do
+# 1b. Open5GS core. Stock 2.8.0 routes SBI via the SCP, and registration needs
+#     PCF (+ NSSF, BSF), so those must run too: on a PC where the units are
+#     not enabled at boot nothing else starts them.
+for svc in nrfd scpd amfd smfd upfd ausfd udmd udrd pcfd nssfd bsfd; do
   if systemctl is-active --quiet "open5gs-${svc}" 2>/dev/null; then
     ok "open5gs-${svc} running"
   else
@@ -147,6 +149,19 @@ fi
 # are fatal, and Mesa cannot help because the X server's GLX extension is
 # itself supplied by the mismatched NVIDIA driver. The fix is to repair the
 # driver (reboot after the update), not to re-route GL.
+#
+# NOTE (2026-11-13): on a hybrid-GPU PC (new lab PC: Intel Arrow Lake iGPU,
+# PCI ID 0x7d67, + NVIDIA) OGRE picks the Intel GPU, which jammy's Mesa does
+# not support ("Driver does not support the 0x7d67 PCI ID"); the server then
+# hangs with "SceneBroadcaster: Timed out waiting for state". Route GLX/EGL to
+# NVIDIA whenever its driver is present. SAR_GZ_NVIDIA=0 turns this off.
+if [[ "${SAR_GZ_NVIDIA:-1}" == "1" ]] && nvidia-smi -L >/dev/null 2>&1 \
+   && [[ -f /usr/share/glvnd/egl_vendor.d/10_nvidia.json ]]; then
+  export __NV_PRIME_RENDER_OFFLOAD=1
+  export __GLX_VENDOR_LIBRARY_NAME=nvidia
+  export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
+  ok "Gazebo rendering routed to the NVIDIA GPU"
+fi
 gz sim -r -s "$SELF_DIR/worlds/$WORLD.sdf" -v 1 &>/tmp/gz_sim.log &
 GZ_PID=$!
 for i in $(seq 1 15); do

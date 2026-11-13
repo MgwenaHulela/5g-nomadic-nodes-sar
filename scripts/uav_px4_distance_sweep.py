@@ -19,6 +19,7 @@ already running/applied, and PX4 SITL attached to the live sar_uav entity.
 
 import asyncio
 import csv
+import os
 import json
 import re
 import subprocess
@@ -35,8 +36,8 @@ HOLD_S = 15.0  # extra settle time after arrival, for the bridge's EMA to conver
 
 DISTANCES_M = [15, 40, 60, 100, 150, 220, 300]
 
-BRIDGE_CSV = "/home/innocentmsc/sar_sim/logs/channel_bridge_log.csv"
-CSV_OUT = "/home/innocentmsc/sar_sim/logs/uav_px4_distance_sweep.csv"
+BRIDGE_CSV = os.path.expanduser("~/sar_sim/logs/channel_bridge_log.csv")
+CSV_OUT = os.path.expanduser("~/sar_sim/logs/uav_px4_distance_sweep.csv")
 
 
 def gz_get_pose(model):

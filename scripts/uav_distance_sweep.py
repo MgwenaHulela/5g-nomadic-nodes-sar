@@ -17,6 +17,7 @@ running/applied.
 """
 
 import csv
+import os
 import json
 import re
 import subprocess
@@ -35,8 +36,8 @@ DISTANCES_M = [15, 40, 60, 100, 150, 220, 300]
 # channel_bridge.py already holds the only two connections the gNB telnet
 # server tolerates (alpha + bravo TelnetLinks) — a 3rd connection just hangs.
 # Read the ploss it actually sent from its own CSV log instead of telnet.
-BRIDGE_CSV = "/home/innocentmsc/sar_sim/logs/channel_bridge_log.csv"
-CSV_OUT = "/home/innocentmsc/sar_sim/logs/uav_distance_sweep.csv"
+BRIDGE_CSV = os.path.expanduser("~/sar_sim/logs/channel_bridge_log.csv")
+CSV_OUT = os.path.expanduser("~/sar_sim/logs/uav_distance_sweep.csv")
 
 
 def gz_set_pose(model, x, y, z):
