@@ -9,14 +9,22 @@ the 5G air interface (rfsim gNB -> UPF), not loopback:
 
 It models a robot's uplink video + sensor feed: framed UDP packets (like an
 RTP video flow) with a small JSON telemetry blob riding in the first packet
-of every frame. Two sources:
+of every frame. Three sources:
 
   * CBR (default): every frame the same size, --bitrate-mbps / --fps.
   * --trace <name>.trace.csv: replays REAL encoded video frames made by
     scripts/video/encode_trace.py — their actual sizes, keyframe pattern
     and frame rate, and their actual bytes from <name>.h264 — looping, from
-    --trace-offset so robots do not burst keyframes in step. Each packet is sequence-
-and timestamp-tagged so the collector (sar_stream_collector.py) can measure
+    --trace-offset so robots do not burst keyframes in step.
+  * --ladder <name>.ladder.json: RATE-ADAPTIVE real video. The footage was
+    encoded once per rate (a ladder, frame-aligned); a delay-based controller
+    (scripts/video/rate_control.py) sets the encoder's target rate from the
+    receiver's feedback (collector --feedback), and every frame is sent at the
+    size the real encoder produced for it at the highest rung <= that target.
+    Payload bytes are zeros: the network never looks inside them. Per-second
+    rate decisions go to --rate-log.
+
+Each packet is sequence- and timestamp-tagged so the collector (sar_stream_collector.py) can measure
 real application-level goodput, frame-delivery ratio, packet loss, one-way
 latency and jitter — all of which degrade as the robot goes NLoS behind a
 building, because the same channel model shaping iperf shapes this too.
@@ -43,6 +51,29 @@ HDR = struct.Struct("!HIHHdH")          # 20 bytes
 PKT_PAYLOAD = 1200                       # keeps total under a ~1400 MTU
 TELE_LEN = struct.Struct("!H")
 KEY_FLAG = 0x8000                        # in pkts_in_frame: frame is a keyframe
+FB = struct.Struct("!HIdI")             # feedback: magic, max_frame_id, owd_ms (<0: none), bytes
+FB_MAGIC = 0x5AA6
+
+
+def load_ladder(ladder_json):
+    """(fps, rungs[(kbps, sizes[], keys[])]) — rungs sorted by rate."""
+    import csv
+    ladder_json = os.path.abspath(ladder_json)
+    lad = json.load(open(ladder_json))
+    d = os.path.dirname(ladder_json)
+    rungs = []
+    for e in lad["rungs"]:
+        sizes, keys = [], []
+        with open(os.path.join(d, e["trace"])) as f:
+            for r in csv.DictReader(f):
+                sizes.append(int(r["size_bytes"]))
+                keys.append(r["is_key"] == "1")
+        rungs.append((float(e["mbps"]) * 1000, sizes, keys))
+    rungs.sort(key=lambda r: r[0])
+    n = {len(r[1]) for r in rungs}
+    if len(n) != 1:
+        sys.exit(f"[sender] ladder rungs not frame-aligned: {n}")
+    return float(lad["fps"]), rungs
 
 
 def load_trace(trace_csv):
@@ -85,7 +116,11 @@ def main():
     ap.add_argument("--trace", default=None,
                     help="replay real encoded frames from <name>.trace.csv")
     ap.add_argument("--trace-offset", type=int, default=0,
-                    help="start at this frame of the trace (loops)")
+                    help="start at this frame of the trace/ladder (loops)")
+    ap.add_argument("--ladder", default=None,
+                    help="rate-adaptive real video from <name>.ladder.json")
+    ap.add_argument("--rate-log", default=None,
+                    help="CSV of per-second rate decisions (ladder mode)")
     args = ap.parse_args()
 
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -103,8 +138,30 @@ def main():
             print(f"[sender] bind src {args.src_ip} skipped: {e}", file=sys.stderr)
 
     dst = (args.dst, args.port)
-    trace = None
-    if args.trace:
+    trace = ladder = ctl = rlog = None
+    if args.ladder:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "video"))
+        from rate_control import DelayRateController
+        fps, rungs = load_ladder(args.ladder)
+        ladder = rungs
+        frame_period = 1.0 / fps
+        # Floor 50 kbit/s (the kernel cap's floor): below the lowest rung the
+        # sender skips frames so its rate matches the target (frame credit).
+        ctl = DelayRateController(50.0, rungs[-1][0], start_kbps=rungs[0][0],
+                                  now=time.time())
+        credit_bits = 0.0
+        fps_sent = []                       # send times, for the rate log
+        if args.rate_log:
+            import csv
+            rlog_f = open(args.rate_log, "w", newline="")
+            rlog = csv.writer(rlog_f)
+            rlog.writerow(["timestamp", "robot", "target_kbps", "rung_kbps",
+                           "queue_delay_ms", "feedback_age_s", "action", "fps_sent"])
+        print(f"[sender] {args.robot_id} -> {args.dst}:{args.port} LADDER "
+              f"{os.path.basename(args.ladder)}: rungs {[r[0] / 1000 for r in rungs]} Mb/s, "
+              f"{len(rungs[0][1])} frames @ {fps:g} fps, offset {args.trace_offset}"
+              + (f" via {args.bind_dev}" if args.bind_dev else ""), flush=True)
+    elif args.trace:
         fps, tframes, tdata = load_trace(args.trace)
         trace = (tframes, tdata)
         frame_period = 1.0 / fps
@@ -129,9 +186,67 @@ def main():
     try:
         while t_end is None or time.time() < t_end:
             frame_start = time.time()
+            if ladder:
+                # Drain receiver feedback, then let the controller pick the rate.
+                while True:
+                    try:
+                        # MSG_DONTWAIT: only the feedback read is non-blocking;
+                        # sends stay blocking so a full buffer never drops video.
+                        fb, _ = s.recvfrom(64, socket.MSG_DONTWAIT)
+                    except OSError:          # BlockingIOError: nothing queued
+                        break
+                    if len(fb) >= FB.size:
+                        mg, _, owd_ms, _ = FB.unpack_from(fb)
+                        if mg == FB_MAGIC:
+                            ctl.feedback(frame_start, owd_ms if owd_ms >= 0 else None)
+                target = ctl.step(frame_start)
+                rung = max((r for r in ladder if r[0] <= target), key=lambda r: r[0],
+                           default=ladder[0])
+                # Frame skipping below the lowest rung: earn target-rate credit
+                # each frame period, send only when a whole frame is paid for.
+                skip = False
+                if target < ladder[0][0]:
+                    i0 = (args.trace_offset + frame_id) % len(ladder[0][1])
+                    credit_bits = min(credit_bits + target * 1000 * frame_period,
+                                      2 * ladder[0][1][i0] * 8 + target * 1000)
+                    skip = credit_bits < ladder[0][1][i0] * 8
+                    if not skip:
+                        credit_bits -= ladder[0][1][i0] * 8
+                else:
+                    credit_bits = 0.0
+                fps_sent = [t for t in fps_sent if frame_start - t < 1.0]
+                if rlog and int(frame_start) != int(frame_start - frame_period):
+                    rlog.writerow([f"{frame_start:.3f}", args.robot_id, round(target),
+                                   round(rung[0]),
+                                   "" if ctl.qdelay is None else round(ctl.qdelay, 1),
+                                   "" if ctl.t_fb is None else round(frame_start - ctl.t_fb, 2),
+                                   ctl.action, len(fps_sent)])
+                    rlog_f.flush()
+                if skip:
+                    # Not sent at all, so no frame_id is consumed: the
+                    # collector's frame delivery stays a NETWORK metric; the
+                    # lowered frame rate is in the rate log (fps_sent).
+                    sleep = frame_period - (time.time() - frame_start)
+                    if sleep > 0:
+                        time.sleep(sleep)
+                    continue
+                fps_sent.append(frame_start)
             tele = _telemetry(args.robot_id, frame_id)
+            if ladder:
+                tele = tele[:-1] + (f',"rate_kbps":{round(target)},'
+                                    f'"rung_kbps":{round(rung[0])}}}').encode()
             head = TELE_LEN.pack(len(tele)) + tele
-            if trace:
+            if ladder:
+                i = (args.trace_offset + frame_id) % len(rung[1])
+                size, is_key = rung[1][i], rung[2][i]
+                stream_len = len(head) + size
+                bodies = [head + b"\0" * (min(PKT_PAYLOAD, stream_len) - len(head))]
+                left = stream_len - len(bodies[0])
+                while left > 0:
+                    bodies.append(b"\0" * min(PKT_PAYLOAD, left))
+                    left -= PKT_PAYLOAD
+                pif_field = len(bodies) | (KEY_FLAG if is_key else 0)
+            elif trace:
                 tframes, tdata = trace
                 off, size, is_key = tframes[(args.trace_offset + frame_id) % len(tframes)]
                 stream = head + tdata[off:off + size]

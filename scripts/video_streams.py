@@ -67,25 +67,33 @@ LOG_DIR = Path(os.environ.get("SAR_VIDEO_LOG_DIR", "/tmp"))
 
 # Video source. "cbr" (default): synthetic constant-bit-rate frames at
 # SAR_VIDEO_MBPS. "trace:<path>.trace.csv": real encoded footage from
-# scripts/video/encode_trace.py, replayed at its real frame sizes and timing
-# (SAR_VIDEO_MBPS and SAR_VIDEO_FPS are then ignored). Each robot starts at a
-# different point of the trace so their keyframe bursts do not line up.
+# scripts/video/encode_trace.py, replayed at its real frame sizes and timing.
+# "adaptive:<path>.ladder.json": the same footage encoded at a ladder of
+# rates; each sender's delay-based controller (scripts/video/rate_control.py)
+# picks the rate from the collector's feedback, like a real low-latency video
+# sender. Do not combine with SAR_UL_CAP=adaptive (two controllers on one
+# flow). For trace/adaptive, SAR_VIDEO_MBPS and SAR_VIDEO_FPS are ignored.
+# Each robot starts at a different point of the footage.
 VIDEO_SOURCE = os.environ.get("SAR_VIDEO", "cbr")
 
 
 def trace_path(source=VIDEO_SOURCE):
-    """Absolute .trace.csv path for a "trace:" source, else None."""
-    if not source.startswith("trace:"):
+    """(mode, absolute path) for a "trace:"/"adaptive:" source, else None."""
+    mode = source.split(":", 1)[0]
+    if mode not in ("trace", "adaptive"):
         return None
     p = Path(source.split(":", 1)[1]).expanduser()
     if not p.is_absolute():
         p = HERE.parent / p
     if not p.is_file():
-        raise SystemExit(f"FATAL: SAR_VIDEO trace not found: {p}")
-    return p
+        raise SystemExit(f"FATAL: SAR_VIDEO {mode} file not found: {p}")
+    return mode, p
 
 
-def _trace_frames(path):
+def _trace_frames(mode, path):
+    if mode == "adaptive":
+        import json
+        return int(json.load(open(path))["frames"])
     with open(path) as f:
         return sum(1 for _ in f) - 1
 
@@ -103,8 +111,9 @@ class VideoStreams:
 
     def __init__(self, robots, spec, sudo_pass="", netns=True,
                  bitrate_mbps=BITRATE_MBPS, fps=FPS, source=VIDEO_SOURCE):
-        self.trace = trace_path(source)
-        self.trace_n = _trace_frames(self.trace) if self.trace else 0
+        tp = trace_path(source)
+        self.mode, self.trace = tp if tp else ("cbr", None)
+        self.trace_n = _trace_frames(*tp) if tp else 0
         self.robots = list(robots)
         self.spec = spec
         self.sudo_pass = sudo_pass
@@ -128,6 +137,8 @@ class VideoStreams:
                "--port", str(_port_for(self.robots, robot)),
                "--robot-id", robot.upper(),
                "--csv", str(out), "--duration", "0"]
+        if self.mode == "adaptive":
+            cmd.append("--feedback")
         p = subprocess.Popen(cmd, stdout=open(log, "wb"),
                              stderr=subprocess.STDOUT,
                              start_new_session=True)
@@ -148,8 +159,10 @@ class VideoStreams:
                "--duration", "0"]          # 0 = run until killed
         if self.trace:
             k = self.robots.index(robot)
-            cmd += ["--trace", str(self.trace),
+            cmd += ["--ladder" if self.mode == "adaptive" else "--trace", str(self.trace),
                     "--trace-offset", str(k * self.trace_n // len(self.robots))]
+            if self.mode == "adaptive":
+                cmd += ["--rate-log", str(LOG_DIR / f"video_rate_{robot}.csv")]
         if self.netns:
             cmd = ["sudo", "-S", "-p", "", "ip", "netns", "exec", sp["ns"]] + cmd
             p = subprocess.Popen(cmd, stdin=subprocess.PIPE,

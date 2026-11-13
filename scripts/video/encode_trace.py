@@ -24,10 +24,25 @@ Encoders (--encoder):
          its legacy presets ("Selected preset not supported").
   x264   GStreamer x264enc on the CPU (always available).
   auto   nvenc if ffmpeg is installed, else x264 (default).
-Both use low-latency settings a live robot camera would: no B-frames, one
-keyframe per second, VBR around --mbps with a peak of 2x and a 1 s buffer.
+Both use low-latency settings a live robot camera would: no B-frames, VBR
+around --mbps with a peak of 2x and a 1 s buffer. --keyframes picks how
+pictures are refreshed:
+  periodic       a keyframe every second (recording/broadcast style; big
+                 bursts). nvenc and x264.
+  start-only     one keyframe, then predicted frames only; a real low-latency
+                 sender adds a keyframe only when the receiver asks. Smooth
+                 traffic. nvenc and x264.
+  intra-refresh  no keyframes after the first: every frame refreshes a band
+                 of the picture, full refresh each second. x264 ONLY — ffmpeg
+                 4.4's h264_nvenc has no intra-refresh option.
 
-"testsrc:<seconds>" generates a moving GStreamer test pattern. It exists to
+Bit-rate ladder (--ladder 0.5,1,2,3,4,6,8): encodes the same footage once per
+rate and writes <out>_<rate>M.{h264,trace.csv,meta.json} plus <out>.ladder.json.
+Frames are aligned across rungs (same sources, fps and frame count), so
+sar_stream_sender.py --ladder can switch rung on any frame and send the size
+the real encoder produced for that frame at the rate its controller chose.
+
+"testsrc:<seconds>[:<pattern>]" generates a moving GStreamer test pattern. It exists to
 test the pipeline and is marked as such in the meta file: never use a
 test-pattern trace for results.
 """
@@ -80,35 +95,56 @@ def source_desc(src, w, h, fps):
     raw = (f"videoconvert ! videoscale ! videorate ! "
            f"video/x-raw,format=I420,width={w},height={h},framerate={fps}/1")
     if src.startswith("testsrc:"):
-        n = int(float(src.split(":", 1)[1]) * fps)
-        # 'ball' over a moving 'snow'-free background compresses unrealistically
-        # well; 'pinwheel' + horizontal motion gives continuous change.
-        return (f"videotestsrc num-buffers={n} pattern=pinwheel horizontal-speed=4 ! "
+        # testsrc:<seconds>[:<videotestsrc pattern>], default pinwheel. 'snow'
+        # (random noise) cannot be compressed, so every ladder rung really hits
+        # its rate: use it to test rate adaptation, never as "realistic" video.
+        parts = src.split(":")
+        n = int(float(parts[1]) * fps)
+        pattern = parts[2] if len(parts) > 2 else "pinwheel"
+        return (f"videotestsrc num-buffers={n} pattern={pattern} horizontal-speed=4 ! "
                 f"video/x-raw,framerate={fps}/1 ! {raw}")
     return f'filesrc location="{src}" ! decodebin ! {raw}'
 
 
-def encode_x264(src, w, h, fps, kbps, out_h264):
+_RENDERED = {}
+
+
+def render_testsrc(src, w, h, fps):
+    """Render a test pattern once (near-lossless) so ffmpeg can read it."""
+    key = (src, w, h, fps)
+    if key not in _RENDERED:
+        tmp = os.path.join(tempfile.gettempdir(),
+                           f"encode_trace_{os.getpid()}_{w}x{h}_{src.replace(':', '_')}.mkv")
+        run_pipeline(f"{source_desc(src, w, h, fps)} ! x264enc qp-max=1 speed-preset=ultrafast "
+                     f'! matroskamux ! filesink location="{tmp}"')
+        _RENDERED[key] = tmp
+    return _RENDERED[key]
+
+
+def encode_x264(src, w, h, fps, kbps, out_h264, keyframes="periodic"):
+    kf = {"periodic": f"key-int-max={fps}",
+          "start-only": "key-int-max=0",      # 0 = no periodic keyframes
+          "intra-refresh": f"key-int-max={fps} intra-refresh=true"}[keyframes]
     enc = (f"x264enc tune=zerolatency speed-preset=veryfast bitrate={kbps} "
-           f"vbv-buf-capacity=1000 key-int-max={fps} bframes=0 ! "
+           f"vbv-buf-capacity=1000 {kf} bframes=0 ! "
            f"video/x-h264,profile=high ! h264parse ! "
            f"video/x-h264,stream-format=byte-stream,alignment=au")
     run_pipeline(f'{source_desc(src, w, h, fps)} ! {enc} ! '
                  f'filesink location="{out_h264}"')
 
 
-def encode_nvenc(src, w, h, fps, kbps, out_h264):
+def encode_nvenc(src, w, h, fps, kbps, out_h264, keyframes="periodic"):
+    if keyframes == "intra-refresh":
+        sys.exit("FATAL: ffmpeg 4.4 h264_nvenc has no intra-refresh; use "
+                 "--keyframes start-only, or --encoder x264")
     if src.startswith("testsrc:"):
-        # Render the test pattern to a lossless-ish intermediate first.
-        tmp = out_h264 + ".src.mkv"
-        run_pipeline(f"{source_desc(src, w, h, fps)} ! x264enc qp-max=1 speed-preset=ultrafast "
-                     f'! matroskamux ! filesink location="{tmp}"')
-        src = tmp
+        src = render_testsrc(src, w, h, fps)
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", src,
            "-vf", f"scale={w}:{h},fps={fps}", "-an",
            "-c:v", "h264_nvenc", "-preset", "p4", "-tune", "ll",
            "-rc", "vbr", "-b:v", f"{kbps}k", "-maxrate", f"{2 * kbps}k",
-           "-bufsize", f"{kbps}k", "-g", str(fps), "-bf", "0",
+           "-bufsize", f"{kbps}k", "-bf", "0",
+           "-g", str(fps) if keyframes == "periodic" else "1000000000",
            "-f", "h264", out_h264]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
@@ -145,13 +181,49 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sources", nargs="+", help="video files, or testsrc:<seconds>")
     ap.add_argument("--out", required=True, help="output prefix, e.g. traces/mob_4M")
-    ap.add_argument("--mbps", type=float, required=True, help="target mean bit rate")
+    ap.add_argument("--mbps", type=float, default=None,
+                    help="target mean bit rate (required without --ladder)")
     ap.add_argument("--size", default="1280x720", help="WxH, e.g. 1920x1080")
     ap.add_argument("--fps", type=int, default=25)
     ap.add_argument("--encoder", choices=["auto", "nvenc", "x264"], default="auto")
     ap.add_argument("--license-note", default="",
                     help="dataset, licence and citation of the footage")
+    ap.add_argument("--keyframes", choices=["periodic", "start-only", "intra-refresh"],
+                    default="periodic", help="picture refresh scheme (see above)")
+    ap.add_argument("--ladder", default=None,
+                    help="comma-separated Mb/s rungs, e.g. 0.5,1,2,3,4,6,8 "
+                         "(--mbps is then ignored)")
     args = ap.parse_args()
+    if not args.ladder and args.mbps is None:
+        ap.error("--mbps is required unless --ladder is given")
+    if args.ladder:
+        rungs = sorted(float(v) for v in args.ladder.split(","))
+        entries = []
+        for r in rungs:
+            sub = argparse.Namespace(**vars(args))
+            sub.mbps, sub.ladder = r, None
+            sub.out = f"{args.out}_{r:g}M"
+            meta = encode_one(sub)
+            entries.append({"mbps": r, "trace": os.path.basename(sub.out) + ".trace.csv",
+                            "frames": meta["frames"], "mean_mbps": meta["mean_mbps"],
+                            "peak_1s_mbps": meta["peak_1s_mbps"]})
+        n = {e["frames"] for e in entries}
+        if len(n) != 1:
+            sys.exit(f"FATAL: rungs have different frame counts {n} — not frame-aligned")
+        lad = {"created_utc": datetime.now(timezone.utc).isoformat(),
+               "fps": args.fps, "frames": n.pop(), "keyframes": args.keyframes,
+               "size": args.size, "sources": args.sources,
+               "TEST_PATTERN_ONLY_NOT_FOR_RESULTS": any(s.startswith("testsrc:") for s in args.sources),
+               "license_note": args.license_note, "rungs": entries}
+        Path(f"{args.out}.ladder.json").write_text(json.dumps(lad, indent=2) + "\n")
+        print(f"[encode] ladder {[e['mbps'] for e in entries]} Mb/s "
+              f"-> {args.out}.ladder.json", flush=True)
+    else:
+        encode_one(args)
+
+
+def encode_one(args):
+    """Encode args.sources at args.mbps into args.out.*; return the meta dict."""
 
     Gst.init(None)
     enc = args.encoder
@@ -182,7 +254,8 @@ def main():
             tmp = os.path.join(td, f"enc{k}.h264")
             print(f"[encode] {k + 1}/{len(args.sources)} {src} -> {enc} {w}x{h}@{args.fps} "
                   f"{args.mbps:g} Mb/s", flush=True)
-            (encode_nvenc if enc == "nvenc" else encode_x264)(src, w, h, args.fps, kbps, tmp)
+            (encode_nvenc if enc == "nvenc" else encode_x264)(src, w, h, args.fps, kbps, tmp,
+                                                              args.keyframes)
             f0 = frame
             frame = split_access_units(tmp, out_h264, wr, frame, frame / args.fps, args.fps)
             srcs_meta.append({"source": src, "frames": frame - f0,
@@ -205,7 +278,8 @@ def main():
         "encoder": "ffmpeg h264_nvenc (GPU)" if enc == "nvenc" else "GStreamer x264enc (CPU)",
         "settings": {"target_mbps": args.mbps, "peak_mbps": 2 * args.mbps,
                      "buffer_s": 1.0, "width": w, "height": h, "fps": args.fps,
-                     "gop_frames": args.fps, "bframes": 0, "rate_control": "VBR"},
+                     "gop_frames": args.fps, "bframes": 0, "rate_control": "VBR",
+                     "keyframes": args.keyframes},
         "fps": args.fps,
         "frames": len(sizes), "duration_s": round(dur, 2),
         "mean_mbps": round(sum(sizes) * 8 / 1e6 / dur, 3),
@@ -223,6 +297,7 @@ def main():
           f"vs other ~{meta['mean_other_frame_bytes']} B -> {out_csv}", flush=True)
     if test_only:
         print("[encode] TEST PATTERN: pipeline test only — never use for results", flush=True)
+    return meta
 
 
 if __name__ == "__main__":

@@ -104,6 +104,18 @@ def _video():
     p = Path(src.split(":", 1)[1]).expanduser()
     if not p.is_absolute():
         p = REPO / p
+    if src.startswith("adaptive:"):
+        try:
+            lad = json.loads(p.read_text())
+            d.update({k: lad.get(k) for k in ("fps", "frames", "keyframes", "size",
+                                              "license_note",
+                                              "TEST_PATTERN_ONLY_NOT_FOR_RESULTS")})
+            d["rungs_mbps"] = [r["mbps"] for r in lad["rungs"]]
+            d["rung_mean_mbps"] = [r["mean_mbps"] for r in lad["rungs"]]
+            d["controller"] = "scripts/video/rate_control.py (delay-based AIMD)"
+        except (OSError, ValueError, KeyError) as e:
+            d["error"] = f"ladder unreadable: {e}"
+        return d
     try:
         m = json.loads(Path(str(p).replace(".trace.csv", ".meta.json")).read_text())
         d.update({k: m.get(k) for k in ("encoder", "mean_mbps", "peak_1s_mbps",

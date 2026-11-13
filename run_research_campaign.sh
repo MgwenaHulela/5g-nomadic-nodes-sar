@@ -75,6 +75,11 @@ esac
 # UE (docs/CONGESTION_TEST_REPORT.md). C2/ICMP keep priority over video.
 #   SAR_UL_CAP=adaptive ./run_research_campaign.sh 5400 0 sar_forest
 UL_CAP="${SAR_UL_CAP:-off}"
+# Adaptive video carries its own delay-based rate controller; a kernel cap on
+# the same flow would be a second controller fighting the first.
+if [[ "$UL_CAP" == adaptive && "${SAR_VIDEO:-cbr}" == adaptive:* ]]; then
+  echo "FATAL: SAR_VIDEO=adaptive:... already rate-controls the video; use SAR_UL_CAP=off"; exit 1
+fi
 case "$UL_CAP" in
   off|adaptive) ;;
   *) echo "FATAL: SAR_UL_CAP must be off or adaptive (got '$UL_CAP')"; exit 1 ;;
