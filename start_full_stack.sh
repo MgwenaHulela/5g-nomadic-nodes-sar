@@ -249,14 +249,17 @@ if [[ "${SAR_GZ_NVIDIA:-1}" == "1" ]] && nvidia-smi -L >/dev/null 2>&1 \
 fi
 gz sim -r -s "$WORLD_FILE" -v 1 &>/tmp/gz_sim.log &
 GZ_PID=$!
+# Every gz CLI call below has a timeout: one stalled call (gz model --list
+# after the ground-station spawn, 14 Nov smoke test) otherwise hung the whole
+# bring-up until the worker's 15-min limit.
 # Heavy worlds (3GPP forest: ~4500 tree models; hilly: 51k-triangle
 # terrain) take far longer than 15 s to load; flat worlds still take ~3 s.
 for i in $(seq 1 120); do
   sleep 1
-  gz topic -l 2>/dev/null | grep -q "/clock" && break
+  timeout 10 gz topic -l 2>/dev/null | grep -q "/clock" && break
   pgrep -f "gz sim -r -[s]" >/dev/null || break       # died: stop waiting
 done
-if gz topic -l 2>/dev/null | grep -q "/clock"; then
+if timeout 10 gz topic -l 2>/dev/null | grep -q "/clock"; then
   ok "Gazebo started (PID $GZ_PID)"
 else
   if grep -qE 'X Error|GLX' /tmp/gz_sim.log 2>/dev/null; then
@@ -305,11 +308,11 @@ fi
 
 spawn_model() {
   local name="$1" sdf_file="$2" x="$3" y="$4" z="$5"
-  if gz model --list 2>/dev/null | grep -q "$name"; then
+  if timeout 15 gz model --list 2>/dev/null | grep -q "$name"; then
     echo "  $name already exists"
     return 0
   fi
-  gz service -s /world/$WORLD/create \
+  timeout 20 gz service -s /world/$WORLD/create \
     --reqtype gz.msgs.EntityFactory \
     --reptype gz.msgs.Boolean \
     --timeout 5000 \
@@ -368,7 +371,7 @@ for r in "${ROBOT_NAMES[@]}"; do
 done
 if [[ -n "$GS_LINE" ]]; then
   read -r gsx gsy gsz gsqz gsqw <<< "$GS_LINE"
-  gz service -s /world/$WORLD/create --reqtype gz.msgs.EntityFactory --reptype gz.msgs.Boolean \
+  timeout 20 gz service -s /world/$WORLD/create --reqtype gz.msgs.EntityFactory --reptype gz.msgs.Boolean \
     --timeout 5000 --req "sdf_filename: \"$SELF_DIR/models/sar_ground_station/model.sdf\", name: \"sar_ground_station\", pose: {position: {x: $gsx, y: $gsy, z: $gsz}, orientation: {z: $gsqz, w: $gsqw}}" \
     >/dev/null 2>&1
   EXPECT_MODELS+=(sar_ground_station)
@@ -384,9 +387,12 @@ check_drivable() {
   local missing=()
   for r in "${ROBOT_NAMES[@]}"; do
     local t="/model/sar_ground_$r/cmd_vel"
-    if ! timeout 6 gz topic -i -t "$t" 2>/dev/null | grep -q "Subscribers"; then
-      missing+=("sar_ground_$r")
-    fi
+    local ok=0
+    for _try in 1 2 3; do        # the kinematic mover may subscribe a moment later
+      timeout 6 gz topic -i -t "$t" 2>/dev/null | grep -q "Subscribers" && { ok=1; break; }
+      sleep 2
+    done
+    [[ $ok -eq 1 ]] || missing+=("sar_ground_$r")
   done
   if [[ ${#missing[@]} -gt 0 ]]; then
     echo "  FATAL: no cmd_vel subscriber for: ${missing[*]}"
@@ -400,7 +406,7 @@ check_drivable() {
 }
 
 for m in "${EXPECT_MODELS[@]}"; do
-  gz model --list 2>/dev/null | grep -q "$m" || \
+  timeout 15 gz model --list 2>/dev/null | grep -q "$m" || \
     die "$m failed to spawn — check /tmp/gz_sim.log"
 done
 ok "All models spawned"

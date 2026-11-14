@@ -337,6 +337,17 @@ class World:
     def write(self, ground_rgba="0.30 0.45 0.22 1"):
         n_tiles = self.tree_tiles() if self.trees else 0
         if self.terrain is None:
+            # Flat worlds get a flat ground grid + site.json too, so the ground
+            # units are KINEMATIC everywhere (legged robots / rescuers on foot,
+            # scripts/kinematic_ground.py): one robot type for every terrain,
+            # and the only kind that can enter collapsed buildings (row 4).
+            half = self.size / 2.0
+            n = int(self.size / 5.0) + 1
+            np.save(self.dir / "ground_grid.npy", np.zeros((n, n), np.float32))
+            (self.dir / "site.json").write_text(json.dumps(
+                {"name": self.name, "world": self.world, "size_m": float(self.size), "grid_m": 5.0,
+                 "ground_motion": "kinematic", "ground_grid": "ground_grid.npy"}, indent=1) + "\n")
+        if self.terrain is None:
             self.sdf.insert(1, FLAT_GROUND.format(s=int(self.size * 2), c=ground_rgba))
         self.sdf.append("  </world>\n</sdf>\n")
         (self.dir / f"{self.world}.sdf").write_text("".join(self.sdf))

@@ -91,7 +91,7 @@ cmd_up() {
   sudo_ chown -R open5gs:open5gs "$S/open5gs_log"
   sudo_ ip netns add "sar$K" || die "ip netns add sar$K failed"
   sudo_ setsid ip netns exec "sar$K" unshare --pid --fork --mount-proc \
-      bash "$REPO/scripts/stack_ns/stack_init.sh" "$K" "$S" "$REPO" "$PX4_DIR" \
+      bash "$REPO/scripts/stack_ns/stack_init.sh" "$K" "$S" "$REPO" "$PX4_DIR" "${OAI_DIR:-$HOME/oai_sar}" \
       > "$S/init.log" 2>&1 < /dev/null &
   local i
   for i in $(seq 1 90); do

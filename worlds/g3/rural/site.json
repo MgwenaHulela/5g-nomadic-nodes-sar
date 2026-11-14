@@ -1,0 +1,8 @@
+{
+ "name": "rural",
+ "world": "sar_g3_rural",
+ "size_m": 700.0,
+ "grid_m": 5.0,
+ "ground_motion": "kinematic",
+ "ground_grid": "ground_grid.npy"
+}

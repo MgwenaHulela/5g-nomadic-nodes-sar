@@ -44,11 +44,23 @@ A robot is **duty-ready** at a given second when ALL of these hold:
 
 | Condition | Default | Strict | Loose | Source |
 |---|---|---|---|---|
-| C2 delivered (rolling 10 s window) | ≥ 99.9 % | ≥ 99.9 % | ≥ 99 % | Nearest 3GPP analogue: UAV C2 requirements, TS 22.125 and TR 36.777 (99.9 %). A 1 s window is too short to resolve 99.9 %. |
-| C2 RTT | p95 ≤ 100 ms | p99 ≤ 100 ms | p95 ≤ 200 ms | About 50 ms one-way, matching TR 36.777 (nearest analogue) |
+| C2 command delivered to the robot (one-way downlink, rolling 10 s) | ≥ 99.9 % | ≥ 99.9 % | ≥ 99 % | Nearest 3GPP analogue: UAV C2 requirements, TS 22.125 and TR 36.777 (99.9 %). A 1 s window is too short to resolve 99.9 %. |
+| C2 command delay (one-way downlink) | p95 ≤ 50 ms | p99 ≤ 50 ms | p95 ≤ 100 ms | TR 36.777 one-way C2 latency (nearest analogue); the round trip is still reported |
 | Telemetry age of information | ≤ 1 s | ≤ 0.5 s | ≤ 2 s | Design choice; no standard. The text says so. |
 | Thermal / LiDAR delivery | ≥ 95 % | ≥ 99 % | ≥ 90 % | Design choice |
 | Video | ≥ lowest usable rung (0.48 Mb/s) with ≥ 95 % of frames | same | same | Design choice |
+
+**Revision after the first smoke tests (14 Nov, user decision).** The command reached the robot in
+10–26 ms (one-way downlink p95), but the acknowledgement took 82–252 ms on the way back, queued
+behind the robot's own video. A round-trip rule failed almost every robot whatever the UAV did.
+C2 is now the command reaching the robot (one-way downlink delivery and p95 delay); the round
+trip is still logged. In addition:
+- **robot-side priority:** a delay-adaptive uplink shaper with strict priority for C2,
+  telemetry, LiDAR and thermal over video (`scripts/adaptive_uplink_cap.py`, ceiling 12 Mb/s),
+  like a prioritised 5G QoS flow;
+- **one search region:** the sweep robots search adjacent 45° slices of one half-disc region
+  (direction from the seed). A full circle kept the centroid at home, so B1 degenerated into
+  hovering.
 
 TS 22.104 is not cited: it covers factory and power automation, not SAR robots. Results are
 reported at all three settings, so the conclusions can be seen not to hinge on one choice.

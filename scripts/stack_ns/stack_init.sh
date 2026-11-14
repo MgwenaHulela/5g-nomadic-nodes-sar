@@ -14,7 +14,7 @@
 #            repo's logs/ (-> logs/stacks/s<K>) and PX4's rootfs
 # /etc/open5gs and /etc/mongod.conf are used read-only and never changed.
 set -euo pipefail
-K="$1"; STATE="$2"; REPO="$3"; PX4_DIR="$4"
+K="$1"; STATE="$2"; REPO="$3"; PX4_DIR="$4"; OAI_DIR="${5:-}"
 say() { echo "[stack s$K] $*"; }
 
 # ── mounts (private to this mount namespace) ────────────────────────────────
@@ -29,6 +29,22 @@ mount --bind "$STATE/mongo_db" /var/lib/mongodb
 mount --bind "$STATE/mongo_log" /var/log/mongodb
 mount --bind "$REPO/logs/stacks/s$K" "$REPO/logs"
 mount --bind "$STATE/px4_rootfs" "$PX4_DIR/build/px4_sitl_default/rootfs"
+# OAI writes its periodic stats (nrMAC_stats.log: per-UE BLER, MCS, PRBs,
+# SNR...) into its own working directory, ~/oai_sar, SHARED by all stacks:
+# two DUs overwrote each other's file (14 Nov). Give each stack private
+# copies by bind-mounting files over those paths (OAI truncates in place).
+if [[ -n "$OAI_DIR" ]]; then
+  mkdir -p "$STATE/oai_stats"
+  for f in nrMAC_stats.log nrL1_stats.log nrRRC_stats.log nrL1_UE_stats-0.log \
+           nrL1_UE_stats-1.log nrL1_UE_stats-2.log nrL1_UE_stats-3.log; do
+    touch "$STATE/oai_stats/$f"
+    [[ -e "$OAI_DIR/$f" ]] || touch "$OAI_DIR/$f"
+    # owned by the user the softmodems run as (this script is root): a
+    # root-owned stats file made the UE assert "Cannot open nrL1_UE_stats-0.log"
+    chown --reference="$OAI_DIR" "$STATE/oai_stats/$f" "$OAI_DIR/$f"
+    mount --bind "$STATE/oai_stats/$f" "$OAI_DIR/$f"
+  done
+fi
 say "mounts ready"
 
 # ── network ─────────────────────────────────────────────────────────────────

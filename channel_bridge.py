@@ -494,7 +494,10 @@ def main():
     ap.add_argument("--no-shadow", action="store_true",
                     help="disable log-normal shadow fading (deterministic "
                          "geometric path loss only, reproducible)")
-    ap.add_argument("--shadow-seed", type=int, default=None,
+    # Paired seeds across arms must give the same channel randomness: the
+    # 3GPP shadowing (scripts/g3_channel.py) is seeded from SAR_SEED.
+    ap.add_argument("--shadow-seed", type=int,
+                    default=int(os.environ["SAR_SEED"]) if os.environ.get("SAR_SEED", "").isdigit() else None,
                     help="RNG seed for shadow fading, for reproducible runs")
     args = ap.parse_args()
     if args.shadow_seed is not None:

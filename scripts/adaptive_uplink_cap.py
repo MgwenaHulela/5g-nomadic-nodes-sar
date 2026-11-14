@@ -33,7 +33,13 @@ import csv, re, signal, subprocess, sys, threading, time
 from collections import deque
 
 ROBOTS = ["alpha", "bravo", "charlie", "delta"]
-LO, HI, START = 50, 1600, 200          # kbit/s
+import os
+# HI/START were set for the 1.5 Mb/s CBR test video (Nov 11). The new
+# experiments' adaptive video needs up to ~8 Mb/s: SAR_UL_CAP_HI_KBIT /
+# SAR_UL_CAP_START_KBIT (mission runner: 12000 / 2000).
+LO = 50
+HI = int(os.environ.get("SAR_UL_CAP_HI_KBIT", "1600"))
+START = int(os.environ.get("SAR_UL_CAP_START_KBIT", "200"))          # kbit/s
 CUT, STEP, HOLD, UP_EVERY = 0.7, 50, 2.0, 2.0
 HIGH_MS, LOW_MS, BASE_WIN = 150.0, 50.0, 60.0
 VIDEO_DPORT = ("5392", "0xfff0")       # 5392-5407: the campaign's video ports
@@ -74,7 +80,13 @@ class Link:
             tc("class", "add", "dev", d, "parent", "1:1", "classid", cls, "htb", "rate",
                rate, "ceil", f"{self.cap}kbit", "prio", prio, "quantum", "1514")
         tc("qdisc", "add", "dev", d, "parent", "1:10", "handle", "10:", "pfifo", "limit", "20")
-        tc("qdisc", "add", "dev", d, "parent", "1:20", "handle", "20:", "pfifo", "limit", "10")
+        # Video queue depth. 10 packets (Nov 11, CBR video) turns overload into
+        # LOSS; the adaptive video's controller is delay-based and never saw it
+        # (14 Nov smoke test: 8 Mb/s sender, 66 % loss, 0 % frames). A deeper
+        # queue turns overload into DELAY, the video backs off to the cap, and
+        # the priority class (C2, telemetry, sensors) is unaffected.
+        tc("qdisc", "add", "dev", d, "parent", "1:20", "handle", "20:", "pfifo", "limit",
+           os.environ.get("SAR_UL_CAP_VIDEO_QLEN", "10"))
         tc("filter", "add", "dev", d, "parent", "1:", "protocol", "ip", "prio", "1", "u32",
            "match", "ip", "protocol", "17", "0xff",
            "match", "ip", "dport", *VIDEO_DPORT, "flowid", "1:20")

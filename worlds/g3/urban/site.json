@@ -1,0 +1,8 @@
+{
+ "name": "urban",
+ "world": "sar_g3_urban",
+ "size_m": 600.0,
+ "grid_m": 5.0,
+ "ground_motion": "kinematic",
+ "ground_grid": "ground_grid.npy"
+}
