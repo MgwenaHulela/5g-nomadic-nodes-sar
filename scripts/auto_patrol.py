@@ -746,21 +746,25 @@ INDOOR_RETREAT = {m: list(reversed(wps)) for m, wps in INDOOR_ENTRY.items()}
 # robot motion look like discrete point-to-point jumps in the GUI.
 # Direct requests are ~1ms, allowing a smooth 10Hz motion tick.
 _gz_node = None
+_gz_req_node = None
 
 
 def gz_set_pose(model, x, y, z):
     """Teleport `model` to (x, y) at height z ABOVE GROUND (real-terrain sites:
     the terrain height at (x, y) is added; flat worlds: unchanged)."""
-    global _gz_node
-    if _gz_node is None:
-        _gz_node = GzNode()
+    # Own node for requests: a request on the node that also subscribes to
+    # pose/info (research_run's _gz_node) can time out (measured 14 Nov),
+    # and this call ignores failures, so a teleport could silently not happen.
+    global _gz_req_node
+    if _gz_req_node is None:
+        _gz_req_node = GzNode()
     req = Pose()
     req.name = model
     req.position.x = x
     req.position.y = y
     req.position.z = z + ground_z(x, y)
     try:
-        _gz_node.request(f"/world/{WORLD}/set_pose", req, Pose, Boolean, 500)
+        _gz_req_node.request(f"/world/{WORLD}/set_pose", req, Pose, Boolean, 1000)
     except Exception:
         pass
 

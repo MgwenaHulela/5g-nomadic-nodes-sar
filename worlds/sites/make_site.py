@@ -238,6 +238,9 @@ def main():
     ap.add_argument("lat", type=float)
     ap.add_argument("lon", type=float)
     ap.add_argument("--size", type=float, default=800.0)
+    ap.add_argument("--ground-motion", choices=["wheeled", "kinematic"], default="wheeled",
+                    help="kinematic for mountain sites: units follow the terrain "
+                         "(scripts/kinematic_ground.py) instead of driving on physics")
     ap.add_argument("--canopy-m", type=float, default=0.0,
                     help="forest canopy height over the WHOLE square (0 = none); the "
                          "bridge adds Weissberger foliage loss through it (e.g. knysna 25)")
@@ -287,6 +290,7 @@ def main():
             "grid_m": GRID_M, "elev_min_m": zmin, "elev_max_m": zmax,
             "centre_ground_z": ground_at(0, 0), "buildings": nb, "forest_polygons": nforest,
             "foliage_canopy_m": a.canopy_m,
+            "ground_motion": a.ground_motion,
             "ground_grid": "ground_grid.npy (rows = y from -size/2, cols = x from -size/2)",
             "sources": {"elevation": "AWS Terrain Tiles terrarium z15 (SRTM ~30 m in SA)",
                         "osm": "Overpass API, (c) OpenStreetMap contributors, ODbL"},

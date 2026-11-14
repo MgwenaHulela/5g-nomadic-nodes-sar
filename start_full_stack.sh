@@ -234,6 +234,20 @@ info "Spawning 3D models..."
 # until this was fixed on 2026-10-19.)
 UAV_SDF="$SELF_DIR/worlds/x500_static_hold.sdf"
 BURGER_SDF="$SELF_DIR/models/sar_burger/model.sdf"
+# Ground motion: mountain sites (site.json ground_motion = kinematic) use
+# STATIC units moved along the terrain by scripts/kinematic_ground.py
+# (rescuers on foot / legged robots); everywhere else wheeled physics.
+pkill -f "scripts/kinematic_groun[d].py" 2>/dev/null
+GROUND_MOTION=wheeled
+if [[ "$WORLD" == sar_site_* ]]; then
+  GROUND_MOTION=$(python3 -c "import json; print(json.load(open('$SELF_DIR/worlds/sites/${WORLD#sar_site_}/site.json')).get('ground_motion', 'wheeled'))")
+fi
+if [[ "$GROUND_MOTION" == kinematic ]]; then
+  mkdir -p /tmp/sar_burger_static
+  sed '0,/<model name="[^"]*">/s//&\n    <static>true<\/static>/' "$BURGER_SDF" > /tmp/sar_burger_static/model.sdf
+  grep -q "<static>true</static>" /tmp/sar_burger_static/model.sdf || die "could not make a static robot model"
+  BURGER_SDF=/tmp/sar_burger_static/model.sdf
+fi
 [[ -f "$UAV_SDF" ]] || die "missing $UAV_SDF"
 [[ -f "$BURGER_SDF" ]] || die "missing $BURGER_SDF"
 
@@ -318,6 +332,13 @@ ok "All models spawned"
 # Poses take a moment to start flowing after a dynamic spawn; give the
 # DiffDrive systems a beat to attach before asserting they are listening.
 sleep 2
+if [[ "$GROUND_MOTION" == kinematic ]]; then
+  setsid nohup python3 "$SELF_DIR/scripts/kinematic_ground.py" --world "$WORLD" \
+      --robots "$(IFS=,; echo "${ROBOT_NAMES[*]}")" > /tmp/kinematic_ground.log 2>&1 < /dev/null &
+  sleep 3
+  pgrep -f "scripts/kinematic_groun[d].py" >/dev/null || die "kinematic ground mover failed — /tmp/kinematic_ground.log"
+  ok "Ground units terrain-following (rescuers on foot / legged robots; Tobler speed)"
+fi
 check_drivable || die "robot spawn produced undrivable models"
 
 # ── 6. Start channel bridge (background) ─────────────────────────────────────
