@@ -115,7 +115,7 @@ gate "TUNs cleared"
 echo "== 3. Gazebo sanity =="
 # count only SERVER instances — the GUI (gz sim -g) attached via
 # view_gui.sh is a legitimate second "gz sim" process
-GZ_COUNT=$(pgrep -af "gz sim" 2>/dev/null | grep -cv -- " -g" || true)
+GZ_COUNT=$(pgrep -fc "gz sim -r -s" 2>/dev/null || true)   # stack servers only; site viewers run in their own partition
 if [[ "${GZ_COUNT:-0}" -eq 0 ]]; then
   echo "  WARNING: no Gazebo running. RAN will start fine, but the bridge will"
   echo "  have no poses. Start it with:"

@@ -21,6 +21,13 @@ Wind (gz-sim-wind-effects-system), from the environment:
   SAR_WIND_FROM_DEG  direction it blows FROM, degrees clockwise from north
                      (default 270 = westerly)
   SAR_WIND_GUST      gust amplitude as a fraction of the mean (default 0.3)
+  SAR_WIND_FORCE_SCALE  Gazebo's force_approximation_scaling_factor
+                     (default 0.15). The wind system pushes roughly
+                     scale * mass * relative wind speed: at 1.0 a ~2 kg x500
+                     in 5 m/s wind got ~10 N sideways, half its weight, and
+                     tipped over at takeoff in the full stack (14 Nov). Real
+                     drag 1/2 rho Cd A v^2 (rho 1.2, Cd ~1, A ~0.1 m^2) is
+                     ~1.5 N at 5 m/s, i.e. a scale of ~0.15 [VERIFY].
 SAR_WIND_MS=0 leaves wind out entirely.
 """
 import math
@@ -42,13 +49,13 @@ def strip_static_uav(sdf):
     return new
 
 
-def wind_block(ms, from_deg, gust):
+def wind_block(ms, from_deg, gust, scale):
     # ENU world: wind blowing FROM `from_deg` (compass) moves TOWARD from+180.
     to = math.radians((from_deg + 180.0) % 360.0)
     vx, vy = ms * math.sin(to), ms * math.cos(to)          # east, north
     plugin = f"""
     <plugin filename="gz-sim-wind-effects-system" name="gz::sim::systems::WindEffects">
-      <force_approximation_scaling_factor>1</force_approximation_scaling_factor>
+      <force_approximation_scaling_factor>{scale:.3f}</force_approximation_scaling_factor>
       <horizontal>
         <magnitude>
           <time_for_rise>10</time_for_rise>
@@ -111,7 +118,8 @@ def main():
     ms = float(os.environ.get("SAR_WIND_MS", "5.0"))
     if ms > 0:
         blk = wind_block(ms, float(os.environ.get("SAR_WIND_FROM_DEG", "270")),
-                         float(os.environ.get("SAR_WIND_GUST", "0.3")))
+                         float(os.environ.get("SAR_WIND_GUST", "0.3")),
+                         float(os.environ.get("SAR_WIND_FORCE_SCALE", "0.15")))
         sdf, n = re.subn(r"(</world>)", blk + r"  \1", sdf, count=1)
         assert n == 1, "no </world>"
     dst = out / world.name

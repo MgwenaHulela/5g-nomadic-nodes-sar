@@ -22,6 +22,7 @@ Model index mapping:
 
 import argparse
 import csv
+import json
 import math
 import os
 import random
@@ -324,7 +325,72 @@ POSE_TOPIC = f"/world/{WORLD}/pose/info"
 # trees / hills / walls are. Open-field is the graded-probability baseline.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "worlds"))
 
-if WORLD == "sar_urban":
+# Real-terrain sites (upgrade 5, worlds/sites/make_site.py): SAR_WORLD =
+# sar_site_<name>. The large-scale channel comes from Sionna RT ray tracing
+# over the site's terrain and buildings (scripts/sionna_rt/rt_service.py, run
+# as a child: its packages are private), replacing the statistical path loss,
+# excess loss and shadowing; LoS (for the fading's Rician factor) is whether a
+# direct ray exists.
+RT_SITE = WORLD[len("sar_site_"):] if WORLD.startswith("sar_site_") else None
+
+
+class RtService:
+    def __init__(self, site):
+        here = os.path.dirname(os.path.abspath(__file__))
+        env = dict(os.environ, PYTHONPATH=os.path.join(here, ".sionna_pylib"),
+                   PYTHONNOUSERSITE="1")
+        self.p = subprocess.Popen(
+            [sys.executable, "-W", "ignore", os.path.join(here, "scripts/sionna_rt/rt_service.py"), site],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, bufsize=1, env=env)
+        ready = json.loads(self.p.stdout.readline() or "{}")
+        if not ready.get("ready"):
+            raise SystemExit(f"FATAL: Sionna RT service for site {site} failed to start")
+        print(f"[rt] Sionna RT service ready for site {site}", flush=True)
+
+    def query(self, uav, rx):
+        self.p.stdin.write(json.dumps({"uav": list(uav), "rx": rx}) + "\n")
+        self.p.stdin.flush()
+        rep = json.loads(self.p.stdout.readline() or '{"ok": false, "error": "service died"}')
+        if not rep.get("ok"):
+            raise RuntimeError(rep.get("error"))
+        return rep
+
+
+RX_ANTENNA_M = 0.3          # robot antenna above its pose origin (site worlds)
+
+# Foliage on real-terrain sites: ray tracing only sees meshes, so a forested
+# site (site.json foliage_canopy_m > 0, e.g. Knysna) adds Weissberger loss
+# for the length of the UAV->robot ray inside the canopy layer (ground up to
+# canopy height), the same model as the sar_forest world.
+SITE_CANOPY_M = 0.0
+if RT_SITE:
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts"))
+    from site_ground import Ground
+    _site_ground = Ground(WORLD)
+    _sj = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                      "worlds/sites", RT_SITE, "site.json")))
+    SITE_CANOPY_M = float(_sj.get("foliage_canopy_m", 0.0) or 0.0)
+    if SITE_CANOPY_M > 0:
+        from forest_trees import foliage_loss_db, DEPTH_NLOS_M
+
+        def canopy_depth(p0, p1, step=1.0):
+            n = max(2, int(math.dist(p0, p1) / step))
+            inside = 0
+            for k in range(n):
+                t = (k + 0.5) / n
+                x, y, z = (p0[i] + t * (p1[i] - p0[i]) for i in range(3))
+                if 0.0 <= z - _site_ground(x, y) <= SITE_CANOPY_M:
+                    inside += 1
+            return inside * math.dist(p0, p1) / n
+        print(f"[rt] site foliage: canopy {SITE_CANOPY_M:.0f} m over the whole square "
+              f"(Weissberger)", flush=True)
+
+if RT_SITE:
+    def world_channel(uav, ue):          # unused: ray tracing decides
+        return None, 0.0
+
+elif WORLD == "sar_urban":
     from urban_buildings import any_blocked, BUILDINGS
 
     def world_channel(uav, ue):
@@ -470,8 +536,8 @@ def main():
         for port, link in port_links.items():
             expect = {idx: -base for n, (p, idx, base) in MODEL_MAP.items() if p == port}
             ok = False
-            for attempt in range(4):
-                reply = link.query("channelmod show current", wait=2.0)
+            for attempt in range(8):   # 5 fading models print ~2.5 KB; give slow replies time
+                reply = link.query("channelmod show current", wait=3.0)
                 # pair model index -> its own block's path loss
                 got = {}
                 # NOTE: don't split on "model " — the "model owner:" line
@@ -542,6 +608,8 @@ def main():
         print(f"Fading: SAR_CHANNEL={CHANNEL_MODE}, redraw every {REGEN_S * 1e6:.0f} us, "
               f"K_LOS {K_LOS_DB} dB -> logging {FADING_LOG}")
 
+    rt_service = RtService(RT_SITE) if RT_SITE else None
+
     last_sent = {name: base for name, (_p, _i, base) in MODEL_MAP.items()}
     smoothed = {name: base for name, (_p, _i, base) in MODEL_MAP.items()}
     shadow = {name: 0.0 for name in MODEL_MAP}   # AR(1) shadow-fade state
@@ -566,6 +634,18 @@ def main():
 
             row = [datetime.now().isoformat(), *uav]
 
+            # Real-terrain site: one ray-tracing query for all robots this cycle.
+            rt_rep = None
+            if rt_service is not None:
+                rx = {GROUND_MODEL[k]: [positions[GROUND_MODEL[k]][0], positions[GROUND_MODEL[k]][1],
+                                        positions[GROUND_MODEL[k]][2] + RX_ANTENNA_M]
+                      for k in ROBOTS if GROUND_MODEL[k] in positions}
+                try:
+                    rt_rep = rt_service.query(uav, rx)
+                except Exception as e:
+                    print(f"  [rt] query failed ({e}); keeping last ploss this cycle", flush=True)
+                    continue
+
             # Compute per-UE metrics
             ue_data = {}
             for key in ROBOTS:
@@ -587,10 +667,21 @@ def main():
                 # Per-world terrain coupling: deterministic LoS block and/or
                 # graded excess loss (foliage / diffraction / wall). Open-field
                 # returns (None, 0) -> probabilistic elevation-angle model.
-                blocked, excess = world_channel(uav, ue_pos)
-                pl, los_p, d_3d, theta = a2g_path_loss(d_horiz, uav_h,
-                                                       los_blocked=blocked,
-                                                       excess_db=excess)
+                if rt_rep is not None:
+                    # Ray-traced large-scale loss over the real terrain.
+                    pl = -rt_rep["gain_db"][ue_name]
+                    los_p = 1.0 if rt_rep["los"].get(ue_name) else 0.0
+                    d_3d = math.dist(uav, ue_pos)
+                    if SITE_CANOPY_M > 0:
+                        depth = canopy_depth(uav, ue_pos)
+                        pl += foliage_loss_db(depth)
+                        if depth >= DEPTH_NLOS_M:
+                            los_p = 0.0            # under deep canopy: no clear LoS
+                else:
+                    blocked, excess = world_channel(uav, ue_pos)
+                    pl, los_p, d_3d, theta = a2g_path_loss(d_horiz, uav_h,
+                                                           los_blocked=blocked,
+                                                           excess_db=excess)
                 delta = pl - pl_ref
                 speed = tick_speed(ue_name, ue_pos, now)
                 # Log what is APPLIED (see SAR_CHANNEL notes above).
@@ -647,7 +738,7 @@ def main():
                 # shadow offset holds steady instead of flickering; only
                 # motion mixes in new fading. Kept separate from the EMA so
                 # its stationary std matches sigma rather than being damped.
-                if args.no_shadow:
+                if args.no_shadow or rt_service is not None:   # RT: geometry IS the shadowing
                     shadow[name] = 0.0
                 else:
                     sigma = (SHADOW_SIGMA_NLOS if data["los_p"] < 0.5

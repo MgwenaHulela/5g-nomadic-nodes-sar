@@ -43,3 +43,10 @@ traces/
 # MAVSDK (classic API) + its protobuf, private to scripts/uav_px4.py: on the
 # normal path that protobuf breaks Gazebo python (seen 14 Nov)
 .px4_pylib/
+
+# Sionna RT (+ Mitsuba/Dr.Jit), private to the ray-tracing process
+.sionna_pylib/
+
+# Generated real-terrain sites (worlds/sites/make_site.py): rebuilt from
+# public elevation + OpenStreetMap data with one command per site.
+worlds/sites/*/

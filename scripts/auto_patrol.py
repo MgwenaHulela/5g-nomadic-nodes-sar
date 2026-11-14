@@ -56,6 +56,7 @@ PATROL_LOG = LOG_DIR / f"patrol_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
 sys.path.insert(0, str(Path.home() / "sar_sim" / "scripts"))
 from metrics_collector import tail_file, parse_ue_metrics
 import run_setup
+from site_ground import ground_z   # 0 on flat worlds; terrain height on sar_site_* worlds
 from traffic_streams import TrafficStreams, TCP_TARGET_MBPS
 
 sys.path.insert(0, "/usr/lib/python3/dist-packages")
@@ -748,6 +749,8 @@ _gz_node = None
 
 
 def gz_set_pose(model, x, y, z):
+    """Teleport `model` to (x, y) at height z ABOVE GROUND (real-terrain sites:
+    the terrain height at (x, y) is added; flat worlds: unchanged)."""
     global _gz_node
     if _gz_node is None:
         _gz_node = GzNode()
@@ -755,7 +758,7 @@ def gz_set_pose(model, x, y, z):
     req.name = model
     req.position.x = x
     req.position.y = y
-    req.position.z = z
+    req.position.z = z + ground_z(x, y)
     try:
         _gz_node.request(f"/world/{WORLD}/set_pose", req, Pose, Boolean, 500)
     except Exception:
@@ -1699,7 +1702,8 @@ def free_roam_both(speed_ms=1.0, duration_s=180, tick_s=0.1, vary_uav=False):
             elif p.name == "sar_uav":
                 with fb_lock:
                     uav_now[0], uav_now[1], uav_now[2] = \
-                        p.position.x, p.position.y, p.position.z
+                        p.position.x, p.position.y, \
+                        p.position.z - ground_z(p.position.x, p.position.y)  # above ground
 
     _gz_node.subscribe(Pose_V, f"/world/{WORLD}/pose/info", pose_cb)
 
@@ -2032,7 +2036,8 @@ def search_both(speed_ms=1.0, duration_s=600, tick_s=0.1, reach=110, lane=18):
             elif p.name == "sar_uav":
                 with fb_lock:
                     uav_now[0], uav_now[1], uav_now[2] = \
-                        p.position.x, p.position.y, p.position.z
+                        p.position.x, p.position.y, \
+                        p.position.z - ground_z(p.position.x, p.position.y)  # above ground
 
     _gz_node.subscribe(Pose_V, f"/world/{WORLD}/pose/info", pose_cb)
     pubs = {
@@ -2319,7 +2324,7 @@ def research_run(speed_ms=1.0, duration_s=RESEARCH_DURATION_S,
     def uav_place(x, y, z):
         """Put the gNB drone at (x, y, z): fly there (px4) or teleport."""
         if uav is not None:
-            uav.goto(x, y, z)
+            uav.goto(x, y, z + ground_z(x, y))     # PX4 works in absolute height
         else:
             gz_set_pose("sar_uav", x, y, z)
 
@@ -2385,7 +2390,8 @@ def research_run(speed_ms=1.0, duration_s=RESEARCH_DURATION_S,
             elif p.name == "sar_uav":
                 with fb_lock:
                     uav_now[0], uav_now[1], uav_now[2] = \
-                        p.position.x, p.position.y, p.position.z
+                        p.position.x, p.position.y, \
+                        p.position.z - ground_z(p.position.x, p.position.y)  # above ground
 
     _gz_node.subscribe(Pose_V, f"/world/{WORLD}/pose/info", pose_cb)
     pubs = {
@@ -2465,8 +2471,11 @@ def research_run(speed_ms=1.0, duration_s=RESEARCH_DURATION_S,
         if uav is not None:
             if not running.is_set():
                 return frm
-            reached = uav.goto(tx, ty, tz)
-            return tuple(reached) if reached else frm
+            reached = uav.goto(tx, ty, tz + ground_z(tx, ty))   # absolute for PX4
+            if not reached:
+                return frm
+            rx, ry, rz = reached
+            return (rx, ry, rz - ground_z(rx, ry))              # back to above-ground
         x, y, z = frm
         dist = math.sqrt((tx - x) ** 2 + (ty - y) ** 2 + (tz - z) ** 2)
         steps = max(1, int(dist / (GNB_WALK_SPEED * tick_s)))
@@ -3067,13 +3076,28 @@ def research_run(speed_ms=1.0, duration_s=RESEARCH_DURATION_S,
         raise SystemExit(f"SAR_TRAFFIC_MODE must be video|iperf, got {mode!r}")
     video = None
     streams = None
+    sensors = None
+    # Robot sensors over 5G (SAR_SENSORS=on): LiDAR, thermal and real
+    # telemetry alongside the video (scripts/sensor_streams.py). Their
+    # delivery/latency go to logs/sensors_<run_id>_<robot>.csv; the patrol
+    # CSV layout is unchanged.
+    if os.environ.get("SAR_SENSORS", "off") == "on" and NETNS_MODE:
+        from sensor_streams import SensorStreams
+        sensors = SensorStreams(ROBOTS, ROBOT_SPEC, run_id, LOG_DIR,
+                                sudo_pass=SUDO_PASS, world=WORLD)
+        sensors.start()
+        print(f"  sensors: LiDAR + thermal + telemetry per robot over 5G -> "
+              f"sensors_{run_id}_<robot>.csv", flush=True)
     if mode == "video":
         from video_streams import VideoStreams, BITRATE_MBPS, FPS
         video = VideoStreams(ROBOTS, ROBOT_SPEC, sudo_pass=SUDO_PASS,
                              netns=NETNS_MODE)
-        print(f"  traffic: VIDEO {BITRATE_MBPS} Mb/s @ {FPS} fps per robot "
-              f"({len(ROBOTS)} robots) - goodput, frame delivery, one-way "
-              f"latency and jitter", flush=True)
+        vsrc = os.environ.get("SAR_VIDEO", "cbr")
+        what = (f"{BITRATE_MBPS} Mb/s CBR @ {FPS} fps" if vsrc == "cbr" else
+                f"real footage, RATE-ADAPTIVE ({vsrc})" if vsrc.startswith("adaptive:") else
+                f"real footage replay ({vsrc})")
+        print(f"  traffic: VIDEO {what} per robot ({len(ROBOTS)} robots) - goodput, "
+              f"frame delivery, one-way latency and jitter", flush=True)
         video.start()
     else:
         streams = TrafficStreams(ROBOTS, ROBOT_SPEC, sudo_pass=SUDO_PASS,
@@ -3242,6 +3266,8 @@ def research_run(speed_ms=1.0, duration_s=RESEARCH_DURATION_S,
                 streams.stop()
             if video is not None:
                 video.stop()
+            if sensors is not None:
+                sensors.stop()
             with action_log_lock:
                 action_log.close()
             print(f"  action log: {action_log_path}", flush=True)

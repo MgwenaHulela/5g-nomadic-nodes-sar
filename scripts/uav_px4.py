@@ -53,10 +53,24 @@ from mavsdk import System                                  # noqa: E402
 from mavsdk.offboard import OffboardError, PositionNedYaw  # noqa: E402
 
 MAV_URL = os.environ.get("SAR_PX4_MAV_URL", "udpin://0.0.0.0:14601")
-ENDURANCE_MIN = float(os.environ.get("SAR_PX4_ENDURANCE_MIN", "18"))   # [VERIFY]
+ENDURANCE_MIN = float(os.environ.get("SAR_PX4_ENDURANCE_MIN", "120"))  # user choice 14 Nov: ~2 h (hybrid/large SAR drone; a stock x500 battery cannot)
 SWAP_PCT = float(os.environ.get("SAR_PX4_SWAP_PCT", "25"))             # reserve to fly home
 SWAP_S = float(os.environ.get("SAR_PX4_SWAP_S", "180"))                # [assumption]
-HOME_ENU = (0.0, 0.0, 0.0)
+# PX4's local frame starts where it booted: the pad at the origin. On a
+# real-terrain site the pad is at the ground height there (launcher exports
+# SAR_PX4_HOME_Z); positions passed in are absolute site heights.
+def _home_z():
+    if "SAR_PX4_HOME_Z" in os.environ:
+        return float(os.environ["SAR_PX4_HOME_Z"])
+    try:                                   # patrol/campaign: derive it from the site
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from site_ground import ground_z
+        return ground_z(0.0, 0.0)
+    except Exception:
+        return 0.0
+
+
+HOME_ENU = (0.0, 0.0, _home_z())
 TOL_M, SETTLE_MS = 1.5, 0.5
 
 

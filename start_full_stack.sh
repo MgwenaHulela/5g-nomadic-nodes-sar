@@ -139,6 +139,17 @@ export GZ_SIM_RESOURCE_PATH="${SELF_DIR}/models:${PX4_MODELS}:${TB3_MODELS}:${TB
 UAV_MODE="${SAR_UAV:-static}"
 PX4_DIR="${PX4_DIR:-$HOME/PX4-Autopilot}"
 WORLD_FILE="$SELF_DIR/worlds/$WORLD.sdf"
+# Real-terrain sites (upgrade 5): SAR_WORLD=sar_site_<name> lives in
+# worlds/sites/<name>/ (worlds/sites/make_site.py). Heights given to spawns
+# below are ABOVE GROUND; gz_z() adds the terrain height (0 on flat worlds).
+if [[ "$WORLD" == sar_site_* ]]; then
+  WORLD_FILE="$SELF_DIR/worlds/sites/${WORLD#sar_site_}/$WORLD.sdf"
+  [[ -f "$WORLD_FILE" ]] || die "no site world $WORLD_FILE — run worlds/sites/make_site.py"
+  [[ -d "$SELF_DIR/.sionna_pylib" ]] || die "site worlds need Sionna RT in .sionna_pylib"
+fi
+gz_z() { python3 "$SELF_DIR/scripts/site_ground.py" "$WORLD" "$1" "$2" \
+           | awk -v o="$3" '{printf "%.2f", $1 + o}'; }
+export SAR_PX4_HOME_Z="$(gz_z 0 0 0)"
 case "$UAV_MODE" in
   static) ;;
   px4)
@@ -160,9 +171,11 @@ pkill -f "px4_sitl_default/bi[n]/px4" 2>/dev/null && sleep 1
 # it owns a Gazebo it doesn't actually control. Exactly one instance,
 # always launched fresh by this script, matching restart_ran.sh's own
 # "exactly ONE Gazebo instance" requirement.
-if pgrep -f "gz sim" >/dev/null 2>&1; then
+# Only the STACK's headless server (gz sim -r -s): a site viewer
+# (worlds/sites/view_site.sh, own GZ_PARTITION) or GUI may stay open.
+if pgrep -f "gz sim -r -s" >/dev/null 2>&1; then
   echo "  Killing existing Gazebo instance(s)..."
-  pkill -9 -f "gz sim" 2>/dev/null
+  pkill -9 -f "gz sim -r -s" 2>/dev/null
   sleep 2
 fi
 
@@ -243,7 +256,7 @@ if [[ "$UAV_MODE" == px4 ]]; then
   # Real x500 on the ground at home; PX4 attaches to it by name, gets its
   # own MAVLink link (14600 -> ground 127.0.0.30:14601, delayed with F1 by
   # scripts/f1_delay.sh), then takes off and holds before the bridge starts.
-  spawn_model sar_uav /tmp/sar_px4/models/x500_sar/model.sdf 0 0 0.25
+  spawn_model sar_uav /tmp/sar_px4/models/x500_sar/model.sdf 0 0 "$(gz_z 0 0 0.25)"
   sleep 2
   ( cd "$PX4_DIR" && PX4_GZ_STANDALONE=1 PX4_SYS_AUTOSTART=4001 PX4_SIM_MODEL=gz_x500 \
       PX4_GZ_MODEL_NAME=sar_uav PX4_GZ_WORLD="$WORLD" \
@@ -261,13 +274,13 @@ if [[ "$UAV_MODE" == px4 ]]; then
     || die "PX4 takeoff failed (altitude '${ALT:-?}') — check /tmp/px4.log"
   ok "PX4 x500 airborne at ${ALT%.*} m (wind ${SAR_WIND_MS:-5} m/s)"
 else
-  spawn_model sar_uav "$UAV_SDF" 0 0 40
+  spawn_model sar_uav "$UAV_SDF" 0 0 "$(gz_z 0 0 40)"
 fi
 sleep 1
 EXPECT_MODELS=(sar_uav)
 for r in "${ROBOT_NAMES[@]}"; do
   read -r sx sy <<< "${ROBOT_SPAWN[$r]}"
-  spawn_model "sar_ground_$r" "$BURGER_SDF" "$sx" "$sy" 0.1
+  spawn_model "sar_ground_$r" "$BURGER_SDF" "$sx" "$sy" "$(gz_z "$sx" "$sy" 0.1)"
   EXPECT_MODELS+=("sar_ground_$r")
   sleep 1
 done
