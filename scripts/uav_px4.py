@@ -56,13 +56,24 @@ MAV_URL = os.environ.get("SAR_PX4_MAV_URL", "udpin://0.0.0.0:14601")
 ENDURANCE_MIN = float(os.environ.get("SAR_PX4_ENDURANCE_MIN", "120"))  # user choice 14 Nov: ~2 h (hybrid/large SAR drone; a stock x500 battery cannot)
 SWAP_PCT = float(os.environ.get("SAR_PX4_SWAP_PCT", "25"))             # reserve to fly home
 SWAP_S = float(os.environ.get("SAR_PX4_SWAP_S", "180"))                # [assumption]
-# PX4's local frame starts where it booted: the pad at the origin. On a
-# real-terrain site the pad is at the ground height there (launcher exports
-# SAR_PX4_HOME_Z); positions passed in are absolute site heights.
-def _home_z():
-    if "SAR_PX4_HOME_Z" in os.environ:
-        return float(os.environ["SAR_PX4_HOME_Z"])
-    try:                                   # patrol/campaign: derive it from the site
+# PX4's local frame starts where it booted: the launch pad. On flat worlds
+# the pad is at home (0, 0, 0). On a real-terrain site the launcher puts a
+# level pad on the nearest flat spot to home (a team does not launch from a
+# 50-degree slope) and writes it to /tmp/sar_px4/launch.json; SAR_PX4_HOME_Z
+# alone (pad at home) is still honoured. Positions passed in are absolute
+# site ENU; the hover point over home is ground(0, 0) + altitude.
+LAUNCH_JSON = "/tmp/sar_px4/launch.json"
+
+
+def _home_ground():
+    # The launcher records the ground under home with the pad: a process that
+    # lacks SAR_WORLD must not fall back to 0 m on a mountain (a test on
+    # Platteklip did, 14 Nov, and flew the drone into the slope).
+    try:
+        return float(json.load(open(LAUNCH_JSON))["home_ground_z"])
+    except (OSError, ValueError, KeyError):
+        pass
+    try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         from site_ground import ground_z
         return ground_z(0.0, 0.0)
@@ -70,7 +81,19 @@ def _home_z():
         return 0.0
 
 
-HOME_ENU = (0.0, 0.0, _home_z())
+def _launch_pad():
+    try:
+        j = json.load(open(LAUNCH_JSON))
+        return (float(j["x"]), float(j["y"]), float(j["z"]))
+    except (OSError, ValueError, KeyError):
+        pass
+    if "SAR_PX4_HOME_Z" in os.environ:
+        return (0.0, 0.0, float(os.environ["SAR_PX4_HOME_Z"]))
+    return (0.0, 0.0, _home_ground())
+
+
+HOME_ENU = _launch_pad()          # PX4 origin = the pad (battery swaps land here)
+HOME_GROUND_Z = _home_ground()    # ground under the hover point at home
 TOL_M, SETTLE_MS = 1.5, 0.5
 
 
@@ -267,7 +290,10 @@ class Px4Uav:
         self.log(f"[px4] landed; battery swap {SWAP_S:.0f} s")
         await asyncio.sleep(SWAP_S)
         self.state = "swap_takeoff"
-        await self._takeoff(resume[2] if resume else 40.0, release=False)
+        # takeoff altitude is RELATIVE to the pad; resume[2] is absolute
+        # (on a site, hundreds of metres): climb to the resume height above
+        # the pad, not to its absolute value.
+        await self._takeoff(max(10.0, resume[2] - self.home[2]) if resume else 40.0, release=False)
         if resume:
             await self._fly(*resume, 300)
         self.state = "flying"
@@ -344,7 +370,13 @@ def main():
     uav = Px4Uav()
     if a.cmd == "takeoff":
         uav.configure()
-        uav.takeoff(a.alt)
+        pad = uav.home
+        # Climb above the pad to the hover height it will have over home, then
+        # fly to the hover point over home (pad and home differ on sites).
+        uav.takeoff(max(10.0, HOME_GROUND_Z + a.alt - pad[2]))
+        if math.hypot(pad[0], pad[1]) > 0.5:
+            print(f"[px4] launched from pad ({pad[0]:.1f}, {pad[1]:.1f}); flying to the hover point over home")
+            uav.goto(0.0, 0.0, HOME_GROUND_Z + a.alt, 120)
         # Leave PX4 holding: offboard would time out once this process exits,
         # so hand back to PX4's own position hold.
         async def hold():

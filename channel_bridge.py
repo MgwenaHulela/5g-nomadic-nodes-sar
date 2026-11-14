@@ -138,9 +138,10 @@ def _j0(x):
         return total
 
 
-def fading_params(los_p, speed_sum_ms):
-    """(riceanf, forgetf, fD_Hz) for one link."""
-    k_lin = max(0.0, min(1.0, los_p)) * 10 ** (K_LOS_DB / 10.0)
+def fading_params(los_p, speed_sum_ms, k_db=None):
+    """(riceanf, forgetf, fD_Hz) for one link. k_db: the scenario's LoS
+    K-factor (3GPP worlds: TR 38.901 Table 7.5-6); default K_LOS_DB."""
+    k_lin = max(0.0, min(1.0, los_p)) * 10 ** ((K_LOS_DB if k_db is None else k_db) / 10.0)
     riceanf = 1.0 / (1.0 + k_lin)
     fd = max(FD_MIN_HZ, speed_sum_ms * FC_HZ / SPEED_OF_LIGHT)
     ff = max(0.0, min(1.0, _j0(2 * math.pi * fd * REGEN_S) ** 2))
@@ -163,7 +164,15 @@ class TickSpeed:
         if not prev or now - prev[1] <= 0:
             return 0.0
         (px, py, pz), pt = prev
-        return math.hypot(pos[0] - px, pos[1] - py, pos[2] - pz) / (now - pt)
+        v = math.hypot(pos[0] - px, pos[1] - py, pos[2] - pz) / (now - pt)
+        # A patrol teleport (start positions, resets) moves a model ~85 m in
+        # one tick: read as 1300-2000 Hz Doppler, it scrambled that link's
+        # fading state 10 times in the 14 Nov final test. Nothing here moves
+        # faster than PX4's ~12 m/s, so treat > 30 m/s as a teleport.
+        return 0.0 if v > TELEPORT_MS else v
+
+
+TELEPORT_MS = 30.0
 
 
 # ── Velocity -> forgetfact mapping ───────────────────────────────────────────
@@ -610,6 +619,49 @@ def main():
 
     rt_service = RtService(RT_SITE) if RT_SITE else None
 
+    # 3GPP worlds (sar_g3_*): the user's governing table — TR 38.901 RMa/UMa/
+    # UMi + O2I, ITU-R P.526 terrain diffraction, ITU-R P.833 vegetation —
+    # with LoS/blockage from the world's own meshes (scripts/g3_channel.py).
+    g3 = None
+    g3_writer = None
+    if WORLD.startswith("sar_g3_"):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts"))
+        import logging as _lg
+        _lg.disable(_lg.WARNING)
+        from g3_channel import G3Channel, FC_GHZ as _G3F
+        import channel3gpp as _c3
+        g3 = G3Channel(WORLD, seed=args.shadow_seed)
+        _sc0 = "UMa" if g3.kind == "urban" else "RMa"
+        pl_ref, _ = _c3.scenario_pl(_sc0, args.ref_distance, math.hypot(args.ref_distance, UAV_DEFAULT_H),
+                                    UAV_DEFAULT_H, 1.5, _G3F, True)
+        g3_path = os.path.expanduser("~/sar_sim/logs/g3_channel_log.csv")
+        _new = not os.path.exists(g3_path)
+        g3_writer = csv.writer(open(g3_path, "a", newline="", buffering=1))
+        if _new:
+            g3_writer.writerow(["timestamp", "robot", "scenario", "pl_db", "los", "base_db", "blockers",
+                                "diffraction_db", "o2i_db", "canopy_m", "vegetation_db", "shadow_db",
+                                "rubble_db", "d3d_m"])
+        print(f"3GPP world {WORLD}: {g3.kind}, {len(g3.geom.buildings)} buildings, "
+              f"{len(g3.geom.trees)} tree crowns, terrain={'yes' if g3.geom.grid is not None else 'flat'}, "
+              f"rooftop p90 {g3.geom.rooftop_m:.1f} m, pl_ref {pl_ref:.1f} dB -> logs/g3_channel_log.csv")
+
+    # CU on the ground, DU on the UAV: F1 over a UAV-to-ground radio whose
+    # quality follows the geometry (scripts/midhaul.py; applied by
+    # scripts/midhaul_shaper.py). Off unless SAR_MIDHAUL=radio.
+    midhaul = None
+    if os.environ.get("SAR_MIDHAUL") == "radio":
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts"))
+        import midhaul as _mh
+        from site_ground import Ground as _Ground      # terrain height on site AND 3GPP worlds
+        gs_xyz = _mh.gs_position(WORLD, _Ground(WORLD))
+        if gs_xyz is None:
+            print("FATAL: SAR_MIDHAUL=radio but this site has no ground-station position "
+                  "(worlds/sites/<site>/ground_station.json: no road in site)")
+            return
+        midhaul = _mh.Midhaul(gs_xyz, os.path.expanduser("~/sar_sim/logs/midhaul_log.csv"), fc_hz=FC_HZ)
+        print(f"Midhaul: radio to ground station antenna at "
+              f"({gs_xyz[0]:.1f}, {gs_xyz[1]:.1f}, {gs_xyz[2]:.1f}) -> logs/midhaul_log.csv")
+
     last_sent = {name: base for name, (_p, _i, base) in MODEL_MAP.items()}
     smoothed = {name: base for name, (_p, _i, base) in MODEL_MAP.items()}
     shadow = {name: 0.0 for name in MODEL_MAP}   # AR(1) shadow-fade state
@@ -640,11 +692,23 @@ def main():
                 rx = {GROUND_MODEL[k]: [positions[GROUND_MODEL[k]][0], positions[GROUND_MODEL[k]][1],
                                         positions[GROUND_MODEL[k]][2] + RX_ANTENNA_M]
                       for k in ROBOTS if GROUND_MODEL[k] in positions}
+                if midhaul is not None:
+                    rx["sar_ground_station"] = list(midhaul.gs)
                 try:
                     rt_rep = rt_service.query(uav, rx)
                 except Exception as e:
                     print(f"  [rt] query failed ({e}); keeping last ploss this cycle", flush=True)
                     continue
+
+            if midhaul is not None:
+                if rt_rep is not None:
+                    midhaul.update(uav, rt_gain_db=rt_rep["gain_db"]["sar_ground_station"],
+                                   rt_los=rt_rep["los"].get("sar_ground_station"))
+                elif g3 is not None:
+                    midhaul.update(uav, excess_db=g3.midhaul_excess_db(uav, midhaul.gs, _mh.F_MH_HZ / 1e9))
+                else:
+                    _blk, _exc = world_channel(uav, midhaul.gs)
+                    midhaul.update(uav, excess_db=_exc if _blk is not False else 0.0)
 
             # Compute per-UE metrics
             ue_data = {}
@@ -667,7 +731,16 @@ def main():
                 # Per-world terrain coupling: deterministic LoS block and/or
                 # graded excess loss (foliage / diffraction / wall). Open-field
                 # returns (None, 0) -> probabilistic elevation-angle model.
-                if rt_rep is not None:
+                k_db = None
+                if g3 is not None:
+                    pl, _los, k_db, d_3d, _parts = g3.link(ue_name, uav, ue_pos)
+                    los_p = 1.0 if _los else 0.0
+                    g3_writer.writerow([datetime.now().isoformat(), key, _parts["scenario"], round(pl, 2),
+                                        _parts["los"], _parts["base_db"], _parts["blockers"],
+                                        _parts["diffraction_db"], _parts["o2i_db"], _parts["canopy_m"],
+                                        _parts["vegetation_db"], _parts["shadow_db"],
+                                        os.environ.get("SAR_RUBBLE_DB", "0"), round(d_3d, 1)])
+                elif rt_rep is not None:
                     # Ray-traced large-scale loss over the real terrain.
                     pl = -rt_rep["gain_db"][ue_name]
                     los_p = 1.0 if rt_rep["los"].get(ue_name) else 0.0
@@ -689,7 +762,7 @@ def main():
                     ch_type, forgetfact, riceanf, fd = "AWGN", None, None, None
                 else:
                     ch_type = "TDL_A" if CHANNEL_MODE == "tdl" else "FLAT_RAYLEIGH_RICIAN"
-                    riceanf, forgetfact, fd = fading_params(los_p, speed + uav_speed)
+                    riceanf, forgetfact, fd = fading_params(los_p, speed + uav_speed, k_db)
                 offset = distance_to_offset(d_3d)
                 ue_data[key] = {
                     "d_horiz": d_horiz, "delta": delta, "los_p": los_p,
@@ -738,7 +811,9 @@ def main():
                 # shadow offset holds steady instead of flickering; only
                 # motion mixes in new fading. Kept separate from the EMA so
                 # its stationary std matches sigma rather than being damped.
-                if args.no_shadow or rt_service is not None:   # RT: geometry IS the shadowing
+                if args.no_shadow or rt_service is not None or g3 is not None:
+                    # RT: geometry IS the shadowing; 3GPP worlds: 38.901's
+                    # correlated shadowing is already inside g3.link()
                     shadow[name] = 0.0
                 else:
                     sigma = (SHADOW_SIGMA_NLOS if data["los_p"] < 0.5

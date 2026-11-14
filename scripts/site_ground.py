@@ -21,10 +21,16 @@ _REPO = Path(__file__).resolve().parent.parent
 
 class Ground:
     def __init__(self, world):
-        self.site = world[len("sar_site_"):] if world.startswith("sar_site_") else None
+        self.site = None
         self.grid = None
-        if self.site:
+        d = None
+        if world.startswith("sar_site_"):
+            self.site = world[len("sar_site_"):]
             d = _REPO / "worlds/sites" / self.site
+        elif world.startswith("sar_g3_") and (_REPO / "worlds/g3" / world[7:] / "site.json").exists():
+            self.site = world[7:]                       # 3GPP world with terrain (hilly)
+            d = _REPO / "worlds/g3" / self.site
+        if d is not None:
             meta = json.loads((d / "site.json").read_text())
             self.grid = np.load(d / "ground_grid.npy")
             self.half, self.step = meta["size_m"] / 2.0, meta["grid_m"]

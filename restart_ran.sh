@@ -83,7 +83,9 @@ if [[ "$RADIO_CPU" == none ]]; then
 else
   [[ "$RADIO_CPU" =~ ^[0-9]+$ && "$RADIO_CPU" -lt "$NCPU" ]] || \
     { echo "ABORT: SAR_RADIO_CPU must be none or a CPU number below $NCPU (got '$RADIO_CPU')"; exit 1; }
-  OTHER_CPUS=$(seq 0 $((NCPU - 1)) | grep -vx "$RADIO_CPU" | paste -sd,)
+  # Parallel stacks (SAR_RESERVED_CPUS, see scripts/cpu_pin.env): keep off
+  # every stack's radio CPU, not only this one's.
+  OTHER_CPUS=$(seq 0 $((NCPU - 1)) | grep -vxF -f <(echo "$RADIO_CPU"; tr ',' '\n' <<< "${SAR_RESERVED_CPUS:-}" | grep .) | paste -sd,)
   OAI_PIN=(taskset -c "$OTHER_CPUS")
   RU_PIN=("--RUs.[0].ru_thread_core" "$RADIO_CPU")
 fi

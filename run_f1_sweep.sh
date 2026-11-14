@@ -28,7 +28,16 @@ cd "$(dirname "$0")"
 
 DUR="${F1_SWEEP_DUR:-1800}"
 SEED="${F1_SWEEP_SEED:-1794000001}"     # lab open-field seed 1
-WORLD=sar_open_field
+WORLD="${F1_SWEEP_WORLD:-sar_open_field}"
+# The final test runs on the REALISTIC stack (upgrades 1-5): flat fading,
+# PX4 flight, rate-adaptive MOBDrone video and robot sensors. Adaptive video
+# carries its own rate controller, so the kernel uplink cap stays off (the
+# campaign refuses both together). Override any of these by exporting them.
+export SAR_CHANNEL="${SAR_CHANNEL:-flat}"
+export SAR_UAV="${SAR_UAV:-px4}"
+export SAR_VIDEO="${SAR_VIDEO:-adaptive:traces/mobdrone_lad.ladder.json}"
+export SAR_SENSORS="${SAR_SENSORS:-on}"
+UL_CAP="${SAR_UL_CAP:-off}"
 STAMP=$(date +%Y%m%d_%H%M%S)
 LOG="logs/f1_sweep_${STAMP}.log"
 RUNS="logs/f1_sweep_${STAMP}_runs.csv"
@@ -46,7 +55,7 @@ if [[ -n "${F1_SWEEP_ORDER:-}" ]]; then IFS=';' read -r -a ORDER <<< "$F1_SWEEP_
 rm -f "$STOP"
 echo "i,layout,f1_delay_ms,world,seed,campaign_dir,setup_tag,rc,rows,checks" > "$RUNS"
 P1=$((DUR + 600))    # phase 1 (hover) outlasts the run: no phase 2
-log "=== F1 sweep: ${#ORDER[@]} runs x ${DUR}s, $WORLD, seed $SEED, hover 0,0,40 m (phase 1 = ${P1}s), cap adaptive ==="
+log "=== F1 sweep: ${#ORDER[@]} runs x ${DUR}s, $WORLD, seed $SEED, hover 0,0,40 m (phase 1 = ${P1}s); channel $SAR_CHANNEL, uav $SAR_UAV, video $SAR_VIDEO, sensors $SAR_SENSORS, ul cap $UL_CAP ==="
 
 i=0
 for spec in "${ORDER[@]}"; do
@@ -58,7 +67,7 @@ for spec in "${ORDER[@]}"; do
   # also happens under the delay. 0 removes it entirely.
   scripts/f1_delay.sh set "$DELAY" >>"$LOG" 2>&1 || { log "  f1_delay.sh failed — skipping run"; continue; }
 
-  SAR_SPLIT=$LAYOUT SAR_POLICY=two_phase SAR_SEED=$SEED SAR_UL_CAP=adaptive \
+  SAR_SPLIT=$LAYOUT SAR_POLICY=two_phase SAR_SEED=$SEED SAR_UL_CAP=$UL_CAP \
     ./run_research_campaign.sh "$DUR" "$P1" "$WORLD" >>"$LOG" 2>&1
   rc=$?
 
@@ -76,8 +85,10 @@ for spec in "${ORDER[@]}"; do
   if ! grep -q ',hold,' "$A" 2>/dev/null || grep -q ',walk,' "$A" 2>/dev/null; then
     checks+="HOVER_NOT_CONFIRMED;"
   fi
-  CAPN=$(tr -d '\r' < "$D/${WORLD}_ulcap.csv" 2>/dev/null | grep -c ',cut$\|,up$\|,up_x2$\|,at_max$\|,hold$')
-  [[ "${CAPN:-0}" -gt 200 ]] || checks+="CAP_NOT_ACTIVE(${CAPN:-0});"
+  CAPN=$(cat "$D/${WORLD}_ulcap.csv" 2>/dev/null | tr -d '\r' | grep -c ',cut$\|,up$\|,up_x2$\|,at_max$\|,hold$')
+  if [[ "$UL_CAP" == adaptive ]]; then
+    [[ "${CAPN:-0}" -gt 200 ]] || checks+="CAP_NOT_ACTIVE(${CAPN:-0});"
+  fi
   python3 - "$SJ" "$LAYOUT" "$DELAY" <<'EOF' || checks+="SETUP_MISMATCH;"
 import json, sys
 j = json.load(open(sys.argv[1])); want_layout, want_ms = sys.argv[2], float(sys.argv[3])
@@ -90,6 +101,16 @@ EOF
     checks+="QDISC_DROPS;"
   fi
   [[ "$ROWS" -gt 0 ]] || checks+="NO_ROWS;"
+  # ploss 0 on most rows = channel bridge not applying loss (AWGN, no
+  # fading): the run looks perfect and is void (14 Nov open field, 5 ms).
+  if [[ "$ROWS" -gt 0 ]]; then
+    python3 - "$D/$WORLD.csv" <<'EOF' || checks+="PLOSS_ZERO;"
+import sys, pandas as pd
+d = pd.read_csv(sys.argv[1], low_memory=False)
+z = (d[[f"{c}_ploss_dB" for c in "abcd"]] == 0).values.mean()
+sys.exit(0 if z < 0.5 else 1)
+EOF
+  fi
   log "  done rc=$rc dir=$D tag=${TAG:-?} rows=$ROWS checks=${checks:-OK}"
   [[ -z "$checks" ]] || log "  *** run $i is NOT COMPARABLE: $checks ***"
   log "  watchdog: recovered=$(grep -c 'rlf_recovered after' "$R" 2>/dev/null)" \

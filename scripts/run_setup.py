@@ -20,6 +20,7 @@ Tag = <host>-<layout>[-f1d<ms>[j<jitter>]]
   tdl<ns> fading channel on (SAR_CHANNEL=tdl, delay spread in ns).
   px4     UAV flown by PX4 SITL (SAR_UAV=px4), not teleported.
   nopin   radio-core pinning switched off (SAR_RADIO_CPU=none).
+  par<N>s<K> stack K of N parallel namespaced stacks (scripts/stack_ns/).
 """
 import json
 import os
@@ -171,6 +172,25 @@ def _video():
     return d
 
 
+def _midhaul():
+    """F1 midhaul: fixed netem delay (f1_delay.sh) or the UAV-to-ground radio
+    (SAR_MIDHAUL=radio, scripts/midhaul.py) with its assumed parameters."""
+    if os.environ.get("SAR_MIDHAUL") != "radio":
+        return {"mode": "fixed (scripts/f1_delay.sh)"}
+    sys.path.insert(0, str(REPO / "scripts"))
+    import midhaul
+    gs = None
+    try:
+        sys.path.insert(0, str(REPO / "scripts"))
+        from site_ground import Ground
+        world = os.environ.get("SAR_WORLD", "sar_open_field")
+        gs = midhaul.gs_position(world, Ground(world))
+    except Exception as e:                       # noqa: BLE001 — record, never fail a run label
+        gs = f"unavailable: {e}"
+    return {"mode": "radio", "ground_station_antenna_xyz": gs, **midhaul.params(),
+            "log": "logs/midhaul_log.csv"}
+
+
 def setup_tag():
     host = os.environ.get("SAR_HOST_TAG") or socket.gethostname()
     # SAR_SPLIT, when set, is what the caller's restart_ran.sh starts — a
@@ -180,7 +200,9 @@ def setup_tag():
     layout = os.environ.get("SAR_SPLIT") or (running if running in ("mono", "cudu") else "mono")
     tag = f"{host}-{layout}"
     ms, jit = f1_delay()
-    if layout == "cudu" and ms:
+    if os.environ.get("SAR_MIDHAUL") == "radio":
+        tag += "-mhradio"          # F1 over the geometry-driven UAV-ground radio
+    elif layout == "cudu" and ms:
         tag += f"-f1d{ms}" + (f"j{jit}" if jit else "")
     ch = os.environ.get("SAR_CHANNEL", "awgn")
     if ch == "tdl":
@@ -191,6 +213,12 @@ def setup_tag():
         tag += "-px4"
     if os.environ.get("SAR_RADIO_CPU") == "none":
         tag += "-nopin"
+    # Upgrade 6: a stack in its own namespaces (scripts/stack_ns/). The number
+    # of stacks running at once changes the CPU load, so it is in the tag:
+    # par<N>s<K> = stack K of N. Never pool par<N> runs with N > 1 and
+    # single-stack runs without checking they agree.
+    if os.environ.get("SAR_STACK_ID"):
+        tag += f"-par{os.environ.get('SAR_PARALLEL_STACKS', '1')}s{os.environ['SAR_STACK_ID']}"
     return tag
 
 
@@ -224,6 +252,10 @@ def describe():
             (_affinity(p, t) for p in radio_pids
              if (t := _thread_tid(p, "ru_thread"))), None),
         "radio_process_cpu_affinity": _affinity(radio_pids[0]) if radio_pids else None,
+        "midhaul": _midhaul(),
+        "stack_id": os.environ.get("SAR_STACK_ID"),
+        "parallel_stacks": int(os.environ.get("SAR_PARALLEL_STACKS", "1")),
+        "reserved_radio_cpus": os.environ.get("SAR_RESERVED_CPUS"),
         "world": os.environ.get("SAR_WORLD", "sar_open_field"),
         "robots": os.environ.get("SAR_ROBOTS", "alpha,bravo,charlie,delta"),
         "uplink_cap": os.environ.get("SAR_UL_CAP", "unknown (not set by caller)"),

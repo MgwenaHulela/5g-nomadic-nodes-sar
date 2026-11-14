@@ -1,0 +1,8 @@
+{
+ "name": "forest",
+ "world": "sar_g3_forest",
+ "size_m": 500.0,
+ "grid_m": 5.0,
+ "ground_motion": "kinematic",
+ "ground_grid": "ground_grid.npy"
+}

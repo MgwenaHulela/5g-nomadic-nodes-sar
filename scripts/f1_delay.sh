@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 #
 # f1_delay.sh — add one-way delay to the F1 link between CU and DU
-# (SAR_SPLIT=cudu). Models the UAV (DU) <-> ground (CU) midhaul.
+# (SAR_SPLIT=cudu). Models the UAV (DU) <-> ground (CU) midhaul. The same
+# band also carries a single gNB's NG backhaul to the core (mono), so with
+# SAR_MIDHAUL=radio both layouts cross the same UAV-to-ground radio.
 #
 #   scripts/f1_delay.sh set <ms> [jitter_ms]   delay each direction by <ms>
 #   scripts/f1_delay.sh clear                  remove it; lo back to noqueue
@@ -28,6 +30,9 @@ set -uo pipefail
 MAV_GROUND_PORT=14601
 CU_ADDR=127.0.0.30
 DU_ADDR=127.0.0.31
+MONO_NG_ADDR=127.0.0.1   # oai_configs/gnb.sa.band78.rfsim.conf GNB_IPV4_ADDRESS_FOR_NG_*
+AMF_ADDR=127.0.0.5
+UPF_ADDR=127.0.0.7
 STATE=/tmp/sar_f1_delay
 FIFO_LIMIT=100000     # packets; lo default would be txqueuelen (1000)
 NETEM_LIMIT=10000
@@ -79,6 +84,17 @@ case "${1:-}" in
         match ip src $CU_ADDR/32 match ip dst $DU_ADDR/32 flowid 1:4 || die "filter CU->DU"
     asroot tc filter add dev lo parent 1: protocol ip prio 1 u32 \
         match ip src $DU_ADDR/32 match ip dst $CU_ADDR/32 flowid 1:4 || die "filter DU->CU"
+    # Single gNB (SAR_SPLIT=mono) with the core on the ground: its NG-C
+    # (SCTP to the AMF) and NG-U (GTP to the UPF) cross the same UAV-to-ground
+    # radio. The mono gNB uses 127.0.0.1 for NG; nothing else talks between
+    # 127.0.0.1 and the AMF/UPF addresses, and in cudu these pairs are idle
+    # (the CU uses 127.0.0.30 and sits on the ground with the core).
+    for core in $AMF_ADDR $UPF_ADDR; do
+      asroot tc filter add dev lo parent 1: protocol ip prio 1 u32 \
+          match ip src $MONO_NG_ADDR/32 match ip dst $core/32 flowid 1:4 || die "filter gNB->$core"
+      asroot tc filter add dev lo parent 1: protocol ip prio 1 u32 \
+          match ip src $core/32 match ip dst $MONO_NG_ADDR/32 flowid 1:4 || die "filter $core->gNB"
+    done
     asroot tc filter add dev lo parent 1: protocol ip prio 2 u32 \
         match ip protocol 17 0xff match ip dport $MAV_GROUND_PORT 0xffff flowid 1:4 || die "filter MAVLink up"
     asroot tc filter add dev lo parent 1: protocol ip prio 2 u32 \

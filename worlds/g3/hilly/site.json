@@ -1,0 +1,8 @@
+{
+ "name": "hilly",
+ "world": "sar_g3_hilly",
+ "size_m": 800.0,
+ "grid_m": 5.0,
+ "ground_motion": "kinematic",
+ "ground_grid": "ground_grid.npy"
+}

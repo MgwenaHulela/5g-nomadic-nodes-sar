@@ -62,12 +62,51 @@ die() { echo "FATAL: $1"; exit 1; }
 info() { echo "==> $1"; }
 ok()   { echo "  OK: $1"; }
 
+# ── 0. Midhaul mode ──────────────────────────────────────────────────────────
+# SAR_MIDHAUL=radio: CU + core in a portable ground station, DU on the UAV,
+# F1 over a geometry-driven UAV-to-ground radio (scripts/midhaul.py). With
+# SAR_SPLIT=mono the whole gNB flies and its NG backhaul crosses that radio.
+# Needs a ground-station position; fail before anything starts.
+GS_LINE=""
+if [[ "${SAR_MIDHAUL:-fixed}" == radio ]]; then
+  # cudu: F1 crosses the radio; mono: the single gNB's NG backhaul does.
+  GS_LINE=$(cd "$SELF_DIR/scripts" && python3 -c "
+import math, sys, midhaul
+w = '${SAR_WORLD:-sar_open_field}'
+from site_ground import Ground
+p = midhaul.gs_position(w, Ground(w))
+if p is None: sys.exit(1)
+yaw = math.atan2(-p[1], -p[0])          # panel toward the UAV home
+print(f'{p[0]:.2f} {p[1]:.2f} {p[2] - midhaul.MAST_M:.2f} {math.sin(yaw / 2):.5f} {math.cos(yaw / 2):.5f}')
+") || die "SAR_MIDHAUL=radio: no ground-station position for ${SAR_WORLD:-sar_open_field} (worlds/sites/ground_station.py)"
+fi
+
+# A shaper left from the previous start keeps enforcing the LAST link state
+# while its bridge is gone: after a battery swap on Platteklip that was 100 %
+# loss (drone on the pad, no path to the ground station) and the next start's
+# F1 setup timed out (14 Nov). Stop it, and drop its radio qdisc; a FIXED
+# delay set by run_f1_sweep.sh before this start is kept.
+echo "${SAR_SUDO_PASS:-}" | sudo -S -p '' pkill -f "midhaul_shape[r].py" 2>/dev/null
+if [[ "${SAR_MIDHAUL:-fixed}" == radio || "$(awk '{print $1}' /tmp/sar_f1_delay 2>/dev/null)" == radio ]]; then
+  bash "$SELF_DIR/scripts/f1_delay.sh" clear >/dev/null 2>&1
+  rm -f /tmp/sar_midhaul.json
+fi
+
 # ── 1. Prerequisites ──────────────────────────────────────────────────────────
 
 info "Checking prerequisites..."
 
+# Inside a namespaced stack (upgrade 6, scripts/stack_ns/stackctl.sh) the
+# stack's own mongod and Open5GS were started by stack_init.sh; systemctl
+# would report the HOST's services, so check the processes instead.
+if [[ -n "${SAR_STACK_ID:-}" ]]; then
+  pgrep -x mongod >/dev/null || die "stack s$SAR_STACK_ID: mongod not running (stackctl.sh down/up $SAR_STACK_ID)"
+  for svc in nrfd scpd amfd smfd upfd ausfd udmd udrd pcfd nssfd bsfd; do
+    pgrep -x "open5gs-$svc" >/dev/null || die "stack s$SAR_STACK_ID: open5gs-$svc not running (stackctl.sh down/up $SAR_STACK_ID)"
+  done
+  ok "stack s$SAR_STACK_ID: own mongod + Open5GS (11 NFs) running"
 # 1a. MongoDB
-if pgrep -x mongod >/dev/null 2>&1; then
+elif pgrep -x mongod >/dev/null 2>&1; then
   ok "MongoDB running"
 else
   echo "  Starting MongoDB..."
@@ -80,7 +119,7 @@ fi
 # 1b. Open5GS core. Stock 2.8.0 routes SBI via the SCP, and registration needs
 #     PCF (+ NSSF, BSF), so those must run too: on a PC where the units are
 #     not enabled at boot nothing else starts them.
-for svc in nrfd scpd amfd smfd upfd ausfd udmd udrd pcfd nssfd bsfd; do
+[[ -n "${SAR_STACK_ID:-}" ]] || for svc in nrfd scpd amfd smfd upfd ausfd udmd udrd pcfd nssfd bsfd; do
   if systemctl is-active --quiet "open5gs-${svc}" 2>/dev/null; then
     ok "open5gs-${svc} running"
   else
@@ -89,7 +128,7 @@ for svc in nrfd scpd amfd smfd upfd ausfd udmd udrd pcfd nssfd bsfd; do
       die "Could not restart open5gs-${svc}"
   fi
 done
-ok "Open5GS core services running"
+[[ -n "${SAR_STACK_ID:-}" ]] || ok "Open5GS core services running"
 
 # 1c. Subscribers in MongoDB
 SUB_COUNT=$(echo "${SAR_SUDO_PASS:-}" | sudo -S mongosh --quiet open5gs --eval 'db.subscribers.countDocuments()' 2>/dev/null)
@@ -129,7 +168,9 @@ TB3_MODELS="$HOME/turtlebot3_ws/src/turtlebot3_simulations/turtlebot3_gazebo/mod
 TB3_DESC="$HOME/turtlebot3_ws/src/turtlebot3/turtlebot3_description"
 [[ -d "$PX4_MODELS" ]] || die "PX4 models dir not found: $PX4_MODELS"
 [[ -d "$TB3_MODELS" ]] || die "TurtleBot3 models dir not found: $TB3_MODELS"
-export GZ_SIM_RESOURCE_PATH="${SELF_DIR}/models:${PX4_MODELS}:${TB3_MODELS}:${TB3_DESC}:${GZ_SIM_RESOURCE_PATH:-}"
+# models_fuel: model://<name> aliases so Fuel models find their own textures
+# (worlds/g3/fuel_mesh.py make_aliases; without them houses render black).
+export GZ_SIM_RESOURCE_PATH="${SELF_DIR}/models:${SELF_DIR}/models_fuel:${PX4_MODELS}:${TB3_MODELS}:${TB3_DESC}:${GZ_SIM_RESOURCE_PATH:-}"
 
 # UAV flight: SAR_UAV=static (default) teleports a static x500 (every run
 # before 2026-11-14); SAR_UAV=px4 flies a real x500 under PX4 SITL
@@ -146,6 +187,12 @@ if [[ "$WORLD" == sar_site_* ]]; then
   WORLD_FILE="$SELF_DIR/worlds/sites/${WORLD#sar_site_}/$WORLD.sdf"
   [[ -f "$WORLD_FILE" ]] || die "no site world $WORLD_FILE — run worlds/sites/make_site.py"
   [[ -d "$SELF_DIR/.sionna_pylib" ]] || die "site worlds need Sionna RT in .sionna_pylib"
+fi
+# 3GPP worlds (governing table, 14 Nov): SAR_WORLD=sar_g3_<name> lives in
+# worlds/g3/<name>/ (worlds/g3/make_world.py); channel from scripts/g3_channel.py.
+if [[ "$WORLD" == sar_g3_* ]]; then
+  WORLD_FILE="$SELF_DIR/worlds/g3/${WORLD#sar_g3_}/$WORLD.sdf"
+  [[ -f "$WORLD_FILE" ]] || die "no 3GPP world $WORLD_FILE — run worlds/g3/make_world.py ${WORLD#sar_g3_}"
 fi
 gz_z() { python3 "$SELF_DIR/scripts/site_ground.py" "$WORLD" "$1" "$2" \
            | awk -v o="$3" '{printf "%.2f", $1 + o}'; }
@@ -202,9 +249,12 @@ if [[ "${SAR_GZ_NVIDIA:-1}" == "1" ]] && nvidia-smi -L >/dev/null 2>&1 \
 fi
 gz sim -r -s "$WORLD_FILE" -v 1 &>/tmp/gz_sim.log &
 GZ_PID=$!
-for i in $(seq 1 15); do
+# Heavy worlds (3GPP forest: ~4500 tree models; hilly: 51k-triangle
+# terrain) take far longer than 15 s to load; flat worlds still take ~3 s.
+for i in $(seq 1 120); do
   sleep 1
   gz topic -l 2>/dev/null | grep -q "/clock" && break
+  pgrep -f "gz sim -r -[s]" >/dev/null || break       # died: stop waiting
 done
 if gz topic -l 2>/dev/null | grep -q "/clock"; then
   ok "Gazebo started (PID $GZ_PID)"
@@ -241,6 +291,8 @@ pkill -f "scripts/kinematic_groun[d].py" 2>/dev/null
 GROUND_MOTION=wheeled
 if [[ "$WORLD" == sar_site_* ]]; then
   GROUND_MOTION=$(python3 -c "import json; print(json.load(open('$SELF_DIR/worlds/sites/${WORLD#sar_site_}/site.json')).get('ground_motion', 'wheeled'))")
+elif [[ "$WORLD" == sar_g3_* && -f "$SELF_DIR/worlds/g3/${WORLD#sar_g3_}/site.json" ]]; then
+  GROUND_MOTION=$(python3 -c "import json; print(json.load(open('$SELF_DIR/worlds/g3/${WORLD#sar_g3_}/site.json')).get('ground_motion', 'wheeled'))")
 fi
 if [[ "$GROUND_MOTION" == kinematic ]]; then
   mkdir -p /tmp/sar_burger_static
@@ -270,7 +322,16 @@ if [[ "$UAV_MODE" == px4 ]]; then
   # Real x500 on the ground at home; PX4 attaches to it by name, gets its
   # own MAVLink link (14600 -> ground 127.0.0.30:14601, delayed with F1 by
   # scripts/f1_delay.sh), then takes off and holds before the bridge starts.
-  spawn_model sar_uav /tmp/sar_px4/models/x500_sar/model.sdf 0 0 "$(gz_z 0 0 0.25)"
+  # Launch pad on the nearest level spot to home (scripts/launch_pad.py):
+  # spawning straight onto a steep home slope tipped the x500 over
+  # (Drakensberg, 14 Nov) and PX4 refused to arm. PX4's origin is the pad.
+  SPAWNS=""; for r in "${ROBOT_NAMES[@]}"; do read -r sx sy <<< "${ROBOT_SPAWN[$r]}"; SPAWNS+="$sx,$sy "; done
+  PAD=$(python3 "$SELF_DIR/scripts/launch_pad.py" "$WORLD" /tmp/sar_px4 "$SPAWNS") || die "no level launch spot"
+  read -r padx pady padz <<< "$PAD"
+  export SAR_PX4_HOME_Z="$padz"
+  spawn_model sar_launch_pad /tmp/sar_px4/launch_pad.sdf "$padx" "$pady" "$padz"
+  spawn_model sar_uav /tmp/sar_px4/models/x500_sar/model.sdf "$padx" "$pady" "$(python3 -c "print($padz + 0.25)")"
+  echo "  launch pad at ($padx, $pady), top z $padz"
   sleep 2
   ( cd "$PX4_DIR" && PX4_GZ_STANDALONE=1 PX4_SYS_AUTOSTART=4001 PX4_SIM_MODEL=gz_x500 \
       PX4_GZ_MODEL_NAME=sar_uav PX4_GZ_WORLD="$WORLD" \
@@ -282,11 +343,18 @@ if [[ "$UAV_MODE" == px4 ]]; then
     || die "could not start PX4's ground MAVLink link"
   timeout 240 python3 "$SELF_DIR/scripts/uav_px4.py" takeoff --alt "${SAR_PX4_ALT:-40}" \
       2>&1 | grep "^\[px4\]" | sed 's/^/  /'
-  ALT=$(timeout 30 python3 "$SELF_DIR/scripts/uav_px4.py" status 2>/dev/null \
-        | grep -oP "pos \([^,]+, [^,]+, \K[0-9.]+")
-  [[ -n "$ALT" ]] && python3 -c "import sys; sys.exit(0 if float('$ALT') > ${SAR_PX4_ALT:-40} - 5 else 1)" \
-    || die "PX4 takeoff failed (altitude '${ALT:-?}') — check /tmp/px4.log"
-  ok "PX4 x500 airborne at ${ALT%.*} m (wind ${SAR_WIND_MS:-5} m/s)"
+  # Check HEIGHT ABOVE GROUND at home and distance from home. The old check
+  # compared PX4's ABSOLUTE z with the altitude, so on any site higher than
+  # ~35 m it passed even with the drone tipped over on the slope.
+  POS=$(timeout 30 python3 "$SELF_DIR/scripts/uav_px4.py" status 2>/dev/null | grep -oP "pos \(\K[^)]+")
+  CHK=$(python3 -c "
+x, y, z = (float(v) for v in '$POS'.split(','))
+import math
+agl = z - $(gz_z 0 0 0); d = math.hypot(x, y)
+print(f'{agl:.1f} {d:.1f}', 'OK' if agl > ${SAR_PX4_ALT:-40} - 5 and d < 10 else 'BAD')" 2>/dev/null)
+  read -r AGL DHOME VERDICT <<< "$CHK"
+  [[ "$VERDICT" == OK ]] || die "PX4 takeoff failed (pos '${POS:-?}', ${AGL:-?} m above home ground, ${DHOME:-?} m from home) — check /tmp/px4.log"
+  ok "PX4 x500 airborne ${AGL} m above home ground, ${DHOME} m from home (wind ${SAR_WIND_MS:-5} m/s)"
 else
   spawn_model sar_uav "$UAV_SDF" 0 0 "$(gz_z 0 0 40)"
 fi
@@ -298,6 +366,14 @@ for r in "${ROBOT_NAMES[@]}"; do
   EXPECT_MODELS+=("sar_ground_$r")
   sleep 1
 done
+if [[ -n "$GS_LINE" ]]; then
+  read -r gsx gsy gsz gsqz gsqw <<< "$GS_LINE"
+  gz service -s /world/$WORLD/create --reqtype gz.msgs.EntityFactory --reptype gz.msgs.Boolean \
+    --timeout 5000 --req "sdf_filename: \"$SELF_DIR/models/sar_ground_station/model.sdf\", name: \"sar_ground_station\", pose: {position: {x: $gsx, y: $gsy, z: $gsz}, orientation: {z: $gsqz, w: $gsqw}}" \
+    >/dev/null 2>&1
+  EXPECT_MODELS+=(sar_ground_station)
+  echo "  sar_ground_station spawned at ($gsx, $gsy) — core$( [[ "${SAR_SPLIT:-mono}" == cudu ]] && echo " + CU here, DU" || echo " here, whole gNB") on the UAV"
+fi
 
 # Drivability gate. A robot spawned from an SDF without a DiffDrive plugin
 # still appears in `gz model --list` and still publishes poses — it simply
@@ -366,9 +442,42 @@ else
   echo "  WARNING: gazebo_viz.py failed to start"
 fi
 
-# Quick bridge sanity check
-tail -3 /tmp/ch_bridge.log | grep -q "ploss" || \
-  echo "  NOTE: bridge may still be waiting for first pose update"
+# Bridge gate: the bridge must be APPLYING path loss, not merely running.
+# On 14 Nov a final-test run (open field, cudu 5 ms) passed bring-up with a
+# bridge that never wrote a row: ploss stayed 0 (AWGN, no fading) for the
+# whole 30 min and the run looked perfect (100 % all-4-up). The old check
+# here only printed a NOTE. The bridge can still be in telnet verification
+# (up to ~60 s) or waiting for the UAV pose, so give it time, then fail.
+bridge_ok=0
+for _ in $(seq 1 60); do
+  if ! pgrep -f channel_bridge.py >/dev/null 2>&1; then
+    echo "  bridge exited:"; tail -8 /tmp/ch_bridge.log | sed 's/^/    /'
+    die "channel bridge exited during start-up"
+  fi
+  if grep -q "ploss" /tmp/ch_bridge.log 2>/dev/null; then bridge_ok=1; break; fi
+  sleep 2
+done
+if [ "$bridge_ok" -ne 1 ]; then
+  echo "  bridge never applied path loss:"; tail -8 /tmp/ch_bridge.log | sed 's/^/    /'
+  die "channel bridge not applying path loss after 120 s"
+fi
+ok "Channel bridge applying path loss ($(grep -c ploss /tmp/ch_bridge.log) updates so far)"
+
+# Midhaul radio: the bridge writes /tmp/sar_midhaul.json each tick; the root
+# shaper turns it into the F1/MAVLink netem band (delay, rate, loss).
+if [[ -n "$GS_LINE" ]]; then
+  echo "${SAR_SUDO_PASS:-}" | sudo -S -p '' pkill -f "midhaul_shape[r].py" 2>/dev/null
+  echo "${SAR_SUDO_PASS:-}" | sudo -S -p '' env SAR_MH_LATENCY_MS="${SAR_MH_LATENCY_MS:-2.0}" \
+      SAR_MH_QUEUE_PKTS="${SAR_MH_QUEUE_PKTS:-500}" \
+      setsid nohup python3 "$SELF_DIR/scripts/midhaul_shaper.py" > /tmp/midhaul_shaper.log 2>&1 < /dev/null &
+  mh_ok=0
+  for _ in $(seq 1 20); do
+    tc qdisc show dev lo 2>/dev/null | grep -q "netem 40:.*rate" && { mh_ok=1; break; }
+    sleep 1
+  done
+  [[ "$mh_ok" -eq 1 ]] || { tail -5 /tmp/midhaul_shaper.log; die "midhaul shaper did not apply the radio link"; }
+  ok "Midhaul radio applied to F1 + MAVLink: $(tc qdisc show dev lo | grep -o 'netem 40:.*' | cut -c1-90)"
+fi
 
 # ── 7b. Log janitor ──────────────────────────────────────────────────────────
 # OAI writes ~5GB/h of PHY spam; an unattended overnight run once grew

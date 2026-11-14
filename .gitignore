@@ -50,3 +50,14 @@ traces/
 # Generated real-terrain sites (worlds/sites/make_site.py): rebuilt from
 # public elevation + OpenStreetMap data with one command per site.
 worlds/sites/*/
+
+# 3GPP worlds (worlds/g3/make_world.py): regenerate instead of committing.
+# Baked tree tiles alone are ~360 MB; models_fuel/ are symlinks into the local
+# Fuel cache; tree wrappers point at Fuel meshes.
+models_fuel/
+worlds/g3/*/tiles/
+worlds/g3/*/obstacles/
+worlds/g3/*/terrain.obj
+worlds/g3/*/ground_grid.npy
+models/sar_tree_*/
+models/sar_fuel_*/

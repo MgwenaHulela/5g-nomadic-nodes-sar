@@ -140,8 +140,24 @@ for W in "${WORLDS[@]}"; do
     DWELL="$DWELL_SHORT"
   fi
   log "=== $W: bringing up stack ==="
-  if ! timeout 900 env SAR_WORLD="$W" bash start_full_stack.sh \
+  # One retry: on 14 Nov a UE aborted at start-up once in 12 bring-ups (no
+  # core, not reproduced) and the whole 30-min slot was lost. Each attempt's
+  # console logs are kept, so a failure can still be diagnosed afterwards.
+  up=0
+  for attempt in 1 2; do
+    if timeout 900 env SAR_WORLD="$W" bash start_full_stack.sh \
          > "$OUT/${W}_stackup.log" 2>&1; then
+      up=1; break
+    fi
+    mkdir -p "$OUT/failed_bringup_$attempt"
+    cp "$OUT/${W}_stackup.log" /tmp/ch_bridge.log /tmp/ue_*.log /tmp/gnb*.log \
+       "$OUT/failed_bringup_$attempt/" 2>/dev/null
+    for f in "$OUT/failed_bringup_$attempt"/{ue_,gnb}*.log; do
+      [ -f "$f" ] && tail -300 "$f" > "$f.tail" && rm -f "$f"   # OAI logs are GBs
+    done
+    log "  $W bring-up attempt $attempt failed (logs in failed_bringup_$attempt/)"
+  done
+  if [ "$up" -ne 1 ]; then
     log "  $W STACK BRINGUP FAILED (see ${W}_stackup.log) — skipping"
     echo "$W,stack_failed,,0,$(date +%F_%T),,$SEED,$RUN_ID,$POLICY" >> "$MANIFEST"
     continue
@@ -179,6 +195,9 @@ for W in "${WORLDS[@]}"; do
       > "$OUT/${W}_research.log" 2>&1
   rc=$?
   ended=$(date +%F_%T)
+  # Keep the bridge's console log with the run (it lives in /tmp and the next
+  # bring-up overwrites it).
+  tail -2000 /tmp/ch_bridge.log > "$OUT/${W}_ch_bridge.log" 2>/dev/null
 
   if [ "$UL_CAP" = "adaptive" ]; then
     if [ -n "${SAR_SUDO_PASS:-}" ]; then
