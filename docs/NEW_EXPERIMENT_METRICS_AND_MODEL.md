@@ -206,3 +206,41 @@ Fallbacks:
 4. **Model:** training and the online placement controller.
 5. **Arms B0, B1, oracle,** and the campaign scripts for the matrix in 4.
 6. **Analysis script** implementing the decision rule.
+
+## 6. Status (Sun 15 Nov, 09:40): run set v2
+
+The first campaign was paused on Sat 23:36 because all-4 ready was 0–4 % everywhere.
+It restarted at 09:37 as run set v2. Cause and fix are in `docs/UE_RECOVERY_DIAGNOSIS_20261115.md`.
+
+Why the first runs failed:
+
+- The emulated UE did not re-acquire the cell after losing sync. It holds the link up to 28 dB emulator loss, but re-acquires only at 5–10 dB.
+- The path-loss mapping was about 20 dB too pessimistic.
+
+What changed for v2 (equal for every arm):
+
+- **Calibration:** DL emulator loss = 3GPP PL − 96 dB, UL 5 dB weaker, no per-robot offsets. The link-budget values are `[VERIFY]`.
+- **Sync assist:** a searching UE inside holdable coverage gets a clean channel until it re-syncs; every event is logged and disclosed.
+- **Watchdog:** it no longer relaunches a searching UE.
+- **Run IDs** carry `_v2_`. The 16 pre-fix runs are never pooled.
+
+v2 smoke test: B0 hover, 300 s, seed 1. Pipeline check, not results.
+
+| Condition | All-4 ready | ≥ 3 of 4 ready | Longest outage |
+|---|---|---|---|
+| Rural | 82 % | 98 % | 10 s |
+| Hilly | 82 % | 98 % | 6 s |
+| Damaged 0 dB | 72 % | 98 % | 10 s |
+| Damaged 20 dB | 69 % | 97 % | 12 s |
+| Urban | 53 % | 84 % | 77 s |
+| Forest | 33 % | 55 % | 114 s |
+| Damaged 30 dB | 28 % | 49 % | 194 s |
+| Damaged 10 dB | 24 % | 85 % | 193 s |
+
+Schedule:
+
+| Step | Runs | Expected end |
+|---|---|---|
+| Baselines + exploration, 20 min each | 80 + 30 | Mon about 07:30 |
+| Train the model, then AI arm + ablation | 40 + 30 | Mon about 22:00 |
+| Hard stop for new runs | | Tue 18:00 |
