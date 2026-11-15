@@ -349,7 +349,14 @@ if [[ "$UAV_MODE" == px4 ]]; then
   # Check HEIGHT ABOVE GROUND at home and distance from home. The old check
   # compared PX4's ABSOLUTE z with the altitude, so on any site higher than
   # ~35 m it passed even with the drone tipped over on the slope.
-  POS=$(timeout 30 python3 "$SELF_DIR/scripts/uav_px4.py" status 2>/dev/null | grep -oP "pos \(\K[^)]+")
+  # The status query reconnects over MAVLink and occasionally returns nothing
+  # (a false "takeoff failed" after a good takeoff, 14 Nov): ask up to 3 times.
+  POS=""
+  for _try in 1 2 3; do
+    POS=$(timeout 30 python3 "$SELF_DIR/scripts/uav_px4.py" status 2>/dev/null | grep -oP "pos \(\K[^)]+")
+    [[ -n "$POS" ]] && break
+    sleep 3
+  done
   CHK=$(python3 -c "
 x, y, z = (float(v) for v in '$POS'.split(','))
 import math

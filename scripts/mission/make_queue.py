@@ -34,12 +34,16 @@ CONDITIONS = [  # name, world, mission, rubble dB
 ]
 
 
+# Run-set version (15 Nov): v2 = after the UE-recovery fix and the link-budget
+# calibration (docs/UE_RECOVERY_DIAGNOSIS_20261115.md). Pre-fix runs (no tag)
+# are never pooled with v2; the tag also keeps v2 logs from overwriting them.
+VERSION = "v2"
 PHASE = None   # set in main(): each phase has its own queue, ~/sar_queue/<phase>/pending
 
 
 def job(prio, cond, policy, seed, duration=1200, split="cudu", tag=""):
     name, world, mission, rubble = cond
-    run_id = f"g3_{name}_{policy}{tag}_s{seed}"
+    run_id = f"g3_{name}_{policy}{tag}_{VERSION}_s{seed}"
     body = (f"RUN_ID={run_id}\nWORLD={world}\nMISSION={mission}\nPOLICY={policy}\nSEED={seed}\n"
             f"RUBBLE_DB={rubble}\nDURATION={duration}\nSPLIT={split}\nCOND={name}\n")
     (QUEUE / PHASE / "pending").mkdir(parents=True, exist_ok=True)

@@ -1150,8 +1150,23 @@ def reattach_ue(model):
         pass
 
     # 3. relaunch exactly as restart_ran.sh does (append → keep the UE log history)
-    launch = (f"cd {shlex.quote(OAI_DIR)} && nohup ./cmake_targets/ran_build/build/nr-uesoftmodem "
-              f"--telnetsrv --rfsim -O {CONF_DIR}/{conf} {' '.join(UE_ARGS)} "
+    # The SAME channel model and fading redraw as restart_ran.sh gives the
+    # UE at bring-up. Without them (all re-attaches before 14 Nov 23:40) a
+    # re-attached UE ran a different fading process from its peers: no
+    # --channelmod ... type, and no SAR_RFSIM_REGEN_US.
+    rob = KEY_OF[model]
+    chan = os.environ.get("SAR_CHANNEL", "awgn")
+    chan_args, chan_env = "", ""
+    if chan == "flat":
+        chan_args = f"--channelmod.modellist_ue_{rob}.[0].type Rayleigh1"
+        chan_env = f"SAR_RFSIM_REGEN_US={os.environ.get('SAR_RFSIM_REGEN_US', '1000')} "
+    elif chan == "tdl":
+        ds = float(os.environ.get("SAR_TDL_DS_NS", "100")) * 1e-9
+        chan_args = (f"--channelmod.modellist_ue_{rob}.[0].type TDL_A "
+                     f"--channelmod.modellist_ue_{rob}.[0].ds_tdl {ds}")
+        chan_env = f"SAR_RFSIM_REGEN_US={os.environ.get('SAR_RFSIM_REGEN_US', '1000')} "
+    launch = (f"cd {shlex.quote(OAI_DIR)} && {chan_env}nohup ./cmake_targets/ran_build/build/nr-uesoftmodem "
+              f"--telnetsrv --rfsim -O {CONF_DIR}/{conf} {' '.join(UE_ARGS)} {chan_args} "
               f">> {log} 2>&1 &")
     subprocess.run(["bash", "-c", launch])
 

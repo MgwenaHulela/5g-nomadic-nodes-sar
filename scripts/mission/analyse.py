@@ -15,6 +15,7 @@ Per condition and contrast (AI vs B1 primary, AI vs B0 secondary):
 """
 import glob
 import json
+import os
 import sys
 
 import numpy as np
@@ -28,6 +29,7 @@ SETTINGS = {
     "loose": dict(c2_deliv=99.0, c2_col="c2_dl_p95_ms", c2_ms=100, aoi=2000, sens=90),
 }
 VID_MBPS, VID_FRAMES = 0.48, 95.0
+VERSION = os.environ.get("ANALYSE_VERSION", "v2")   # run-set version; pre-fix runs are never pooled
 rng = np.random.default_rng(0)
 
 
@@ -88,6 +90,8 @@ def main():
     for d in sys.argv[1:] or ["logs/stacks/s1", "logs/stacks/s2"]:
         for js in glob.glob(f"{d}/mission_g3_*.json"):
             meta = json.load(open(js))
+            if f"_{VERSION}_" not in meta["run_id"]:
+                continue
             csvp = js[:-5] + ".csv"
             try:
                 m = run_metrics(csvp, meta)

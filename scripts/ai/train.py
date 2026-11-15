@@ -62,8 +62,8 @@ def main():
     for d in dirs:
         for js in glob.glob(f"{d}/mission_*.json"):
             meta = json.load(open(js))
-            if meta.get("policy") != "explore":
-                continue
+            if meta.get("policy") != "explore" or "_v2_" not in meta.get("run_id", ""):
+                continue                      # v2 only: pre-fix runs are never pooled (15 Nov)
             csvp = js[:-5] + ".csv"
             if Path(csvp).exists():
                 rows += samples(csvp, meta)

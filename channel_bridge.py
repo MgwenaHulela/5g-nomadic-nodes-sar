@@ -233,6 +233,15 @@ MODEL_MAP = {
 }
 
 PLOSS_MIN, PLOSS_MAX = 0.0, 45.0
+# 3GPP worlds: link-budget calibration (15 Nov 2026, user-approved;
+# docs/UE_RECOVERY_DIAGNOSIS_20261115.md section 5). OAI holds an attached
+# link to ~28 dB ploss (K 7 dB); that is mapped to a real NR cliff of
+# SNR ~ -3 dB [VERIFY]. With 30 dBm UAV gNB, 0 dBi, 38.2 MHz, UE NF 7 dB
+# [VERIFY]: SNR = 121 - PL, cliff at PL ~ 124 dB, so DL ploss = PL - 96.
+# UL is weaker by UL_OFFSET (UE 23 dBm vs gNB 30 dBm, NF difference) [VERIFY].
+# No per-robot baselines: robots differ only by geometry.
+PL_CAL_DB = float(os.environ.get("SAR_PL_CAL_DB", "96"))
+UL_OFFSET_DB = float(os.environ.get("SAR_UL_OFFSET_DB", "5"))
 MAX_DELTA_DB = 50.0  # allow full A2G range for ML training
 POSITION_MIN_D = 1.0
 POSITION_MAX_JUMP_M = 200.0  # reject pose jumps >200m (Gazebo glitch filter)
@@ -647,6 +656,8 @@ def main():
         print(f"3GPP world {WORLD}: {g3.kind}, {len(g3.geom.buildings)} buildings, "
               f"{len(g3.geom.trees)} tree crowns, terrain={'yes' if g3.geom.grid is not None else 'flat'}, "
               f"rooftop p90 {g3.geom.rooftop_m:.1f} m, pl_ref {pl_ref:.1f} dB -> logs/g3_channel_log.csv")
+        print(f"Calibration: DL ploss = PL - {PL_CAL_DB:.0f} dB, UL +{UL_OFFSET_DB:.0f} dB, "
+              f"no per-robot baselines (docs/UE_RECOVERY_DIAGNOSIS_20261115.md)")
 
     # CU on the ground, DU on the UAV: F1 over a UAV-to-ground radio whose
     # quality follows the geometry (scripts/midhaul.py; applied by
@@ -664,6 +675,21 @@ def main():
         midhaul = _mh.Midhaul(gs_xyz, os.path.expanduser("~/sar_sim/logs/midhaul_log.csv"), fc_hz=FC_HZ)
         print(f"Midhaul: radio to ground station antenna at "
               f"({gs_xyz[0]:.1f}, {gs_xyz[1]:.1f}, {gs_xyz[2]:.1f}) -> logs/midhaul_log.csv")
+
+    # Sync-acquisition assist (scripts/sync_assist.py, 15 Nov): an OAI UE that
+    # lost sync re-acquires only at a SINR ~25 dB above what holds the link;
+    # while it searches inside holdable coverage, give it a clean channel.
+    assist = None
+    if os.environ.get("SAR_SYNC_ASSIST", "1") == "1" and not args.dry_run:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts"))
+        from sync_assist import SyncAssist, ASSIST_DB, LIMIT_LOS_DB, LIMIT_NLOS_DB
+        assist = SyncAssist(ROBOTS, {r: f"/tmp/ue_{r}.log" for r in ROBOTS},
+                            os.path.expanduser("~/sar_sim/logs/sync_assist_log.csv"))
+        print(f"Sync assist: ON (clean {ASSIST_DB:.0f} dB while a UE searches with mean DL loss <= "
+              f"{LIMIT_LOS_DB:.0f} dB LoS / {LIMIT_NLOS_DB:.0f} dB NLoS) -> logs/sync_assist_log.csv")
+    dl_mean = {r: None for r in ROBOTS}   # last modelled DL loss per robot (assist eligibility)
+    assisted = set()                      # model names currently on the clean channel
+    assist_on = {r: False for r in ROBOTS}
 
     last_sent = {name: base for name, (_p, _i, base) in MODEL_MAP.items()}
     smoothed = {name: base for name, (_p, _i, base) in MODEL_MAP.items()}
@@ -768,7 +794,7 @@ def main():
                     riceanf, forgetfact, fd = fading_params(los_p, speed + uav_speed, k_db)
                 offset = distance_to_offset(d_3d)
                 ue_data[key] = {
-                    "d_horiz": d_horiz, "delta": delta, "los_p": los_p,
+                    "d_horiz": d_horiz, "delta": delta, "los_p": los_p, "pl": pl,
                     "speed": speed, "ch_type": ch_type,
                     "forgetfact": forgetfact, "offset": offset,
                     "riceanf": riceanf, "fd": fd,
@@ -788,6 +814,12 @@ def main():
                 else:
                     row += ["", "", ""]
 
+            if assist is not None:
+                for r in ROBOTS:
+                    d_ = ue_data.get(r)
+                    assist_on[r] = assist.step(r, dl_mean[r], bool(d_ and d_["los_p"] >= 0.5), now)
+                assist.publish()
+
             # Send telnet commands per model
             for name, (port, idx, baseline) in MODEL_MAP.items():
                 ue_key = next((r for r in ROBOTS if r in name), None)
@@ -804,7 +836,11 @@ def main():
                 # cliff) froze ploss at baseline for ALL distances < 50m —
                 # a dead zone that erased channel variation from the ML data.
                 capped_delta = min(data["delta"], MAX_DELTA_DB)
-                raw_ploss = max(PLOSS_MIN, min(PLOSS_MAX, baseline + capped_delta))
+                if g3 is not None:            # link-budget calibration, no per-robot baseline
+                    raw_ploss = data["pl"] - PL_CAL_DB + (UL_OFFSET_DB if name.endswith("_ul") else 0.0)
+                    raw_ploss = max(PLOSS_MIN, min(PLOSS_MAX, raw_ploss))
+                else:
+                    raw_ploss = max(PLOSS_MIN, min(PLOSS_MAX, baseline + capped_delta))
                 smoothed[name] = (EMA_ALPHA * raw_ploss
                                    + (1.0 - EMA_ALPHA) * smoothed[name])
 
@@ -828,6 +864,23 @@ def main():
                                     * random.gauss(0.0, sigma))
                 new_ploss = max(PLOSS_MIN,
                                 min(PLOSS_MAX, smoothed[name] + shadow[name]))
+                if name.endswith("_dl"):
+                    dl_mean[ue_key] = new_ploss
+
+                if assist_on.get(ue_key):
+                    if name not in assisted:
+                        links[name].send(f"channelmod modify {idx} ploss {-ASSIST_DB:.2f}")
+                        links[name].send(f"channelmod modify {idx} riceanf 0.0000")
+                        assisted.add(name)
+                        last_sent[name] = ASSIST_DB
+                        fade_sent.pop(name, None)
+                        print(f"  {name}: sync assist ON (modelled {new_ploss:.1f} dB)")
+                    continue
+                if name in assisted:              # assist over: force the modelled channel back
+                    assisted.discard(name)
+                    last_sent[name] = -999.0
+                    fade_sent.pop(name, None)
+                    print(f"  {name}: sync assist OFF (modelled {new_ploss:.1f} dB)")
 
                 if abs(new_ploss - last_sent[name]) >= CHANGE_THRESHOLD_DB:
                     # SIGN NOTE (2026-07-11): OAI's rfsimulator applies this

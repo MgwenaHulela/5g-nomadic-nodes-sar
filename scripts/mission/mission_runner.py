@@ -75,6 +75,18 @@ DUTY = {"c2_dl_deliv": 99.9, "c2_dl_p95": 50.0, "aoi_ms": 1000.0, "sens_deliv": 
 SENSOR_COLS = ["timestamp", "robot", "stream", "sent", "delivered", "delivery_pct",
                "goodput_kbps", "latency_ms", "latency_p95_ms", "aoi_ms"]
 RLF_CONFIRM_S = ap.RLF_CONFIRM_S
+SEARCH_RESTART_S = 600.0       # searching this long while assist-eligible: the UE is stuck, relaunch
+
+
+def sync_state():
+    """The channel bridge's per-robot UE sync state (scripts/sync_assist.py);
+    empty if the bridge is not publishing (old bridge, or stale > 5 s)."""
+    try:
+        with open("/tmp/sync_state.json") as f:
+            st = json.load(f)
+        return st if st and time.time() - max(v["t"] for v in st.values()) < 5.0 else {}
+    except (OSError, ValueError, KeyError):
+        return {}
 RLF_MAX_FAILURES = ap.RLF_MAX_FAILURES
 
 
@@ -330,6 +342,7 @@ class Runner:
     def watchdog(self):
         bad_since = {r: None for r in self.robots}
         fails = {r: 0 for r in self.robots}
+        told = {r: False for r in self.robots}        # "searching" announced once per episode
         while self.running.is_set():
             for r in self.robots:
                 m = self.model[r]
@@ -343,13 +356,31 @@ class Runner:
                 dead = tun_gone or (st["n"] > 0 and st["deliv_pct"] == 0.0)
                 if not dead:
                     bad_since[r] = None
+                    told[r] = False
                     if st["deliv_pct"] and st["deliv_pct"] > 50:
                         fails[r] = 0
                     continue
                 if bad_since[r] is None:
                     bad_since[r] = time.time()
                     continue
-                if not tun_gone and time.time() - bad_since[r] < RLF_CONFIRM_S:
+                ss = sync_state().get(r)
+                searching = bool(ss and ss["searching"]) and subprocess.run(
+                    ["pgrep", "-f", ap.UE_CONF[m]], capture_output=True).returncode == 0
+                if not (tun_gone and not searching) and time.time() - bad_since[r] < RLF_CONFIRM_S:
+                    continue
+                # 15 Nov: a UE that is alive and searching recovers by itself
+                # once coverage returns (the bridge's sync assist handles the
+                # emulator's re-acquisition gap); relaunching it only makes it
+                # worse (a fresh attach needs even more SINR). Restart only if
+                # it has searched for SEARCH_RESTART_S while eligible for the
+                # assist, i.e. the UE itself is stuck.
+                if searching and not (
+                        ss["eligible"] and ss["searching_s"] >= SEARCH_RESTART_S):
+                    if not told[r]:
+                        told[r] = True
+                        print(f"[watchdog] {r}: UE searching ({ss['searching_s']:.0f}s, "
+                              f"{'assist' if ss['assist'] else 'coverage hole'}) — no restart", flush=True)
+                    self.events[r] = "searching"
                     continue
                 if not tun_gone and ap.run_ping(ap.UE_TUN_OF[m], ap.UE_TEST_IP_OF[m], ap.NS_OF[m])[3] < 100.0:
                     bad_since[r] = None                          # uplink alive: not an RLF

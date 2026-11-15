@@ -36,6 +36,11 @@ claim() {
   return 1
 }
 
+# Pin this worker (and so the mission runner and any UE its watchdog
+# re-attaches) off every stack's radio CPU, as restart_ran.sh does for the
+# UEs it starts.
+source scripts/cpu_pin.env
+sar_pin_self >/dev/null || { echo "cpu pinning failed"; exit 1; }
 log "worker up (stack s$K), queues: $QUEUES"
 while true; do
   [[ -f "$Q/STOP" || -f "$Q/STOP_s$K" ]] && { log "STOP file — exiting"; break; }
