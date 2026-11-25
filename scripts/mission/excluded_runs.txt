@@ -1,0 +1,51 @@
+# Runs excluded from analysis and training. Original logs are kept untouched.
+# Reason (15 Nov 2026): the channel bridge crashed a few minutes into the run
+# (sync_assist.publish: numpy bool_ not JSON serializable), so the 3GPP
+# channel stopped updating. Fixed in scripts/sync_assist.py; each is rerun as <run_id>_r1.
+# Evidence: "bool_ is not JSON serializable" in logs/stacks/s*/g3runs/<run_id>/ch_bridge.log
+g3_rural_hover_v2_s1794100001
+g3_rural_centroid_v2_s1794100001
+g3_damaged0_hover_v2_s1794100001
+g3_damaged0_centroid_v2_s1794100001
+g3_damaged10_hover_v2_s1794100001
+g3_damaged10_centroid_v2_s1794100001
+g3_rural_explore_v2_s1794200001
+g3_rural_explore_v2_s1794200009
+g3_damaged0_explore_v2_s1794200004
+g3_damaged10_explore_v2_s1794200005
+g3_damaged20_explore_v2_s1794200006
+g3_damaged30_explore_v2_s1794200007
+# smoke runs (hover, seed 1)
+g3_damaged0_hover_v2_s1
+g3_damaged10_hover_v2_s1
+g3_damaged20_hover_v2_s1
+g3_damaged30_hover_v2_s1
+# v3 (15 Nov 22:00): damaged runs made with the HIGH-loss wall model for
+# collapsed buildings. From 22:00 collapsed buildings use the low-loss model
+# (scripts/g3_channel.py, SAR_COLLAPSED_O2I); these are rerun as <run_id>_r1.
+# damaged10/20 dropped from the baseline (kept in exploration for training variety).
+g3_damaged0_hover_v3_s1794100001
+g3_damaged0_centroid_v3_s1794100001
+g3_damaged10_hover_v3_s1794100001
+g3_damaged0_explore_v3_s1794200004
+g3_damaged10_explore_v3_s1794200005
+g3_damaged20_explore_v3_s1794200006
+g3_damaged30_explore_v3_s1794200007
+# 16 Nov: in flight when the PC ran out of memory at 01:41 (C2 data missing
+# for all 4 robots for ~57 s, logger stalled); rerun as _r2.
+g3_forest_centroid_v3_s1794100001_r1
+
+# 16 Nov 21:36: AI arm crashed at start (mission runner's system numpy 1.21 vs
+# scikit-learn imported by LightGBM); UAV hovered; stopped at t<200 s and rerun
+# as _r1 after moving the model and GP into a clean helper process.
+g3_rural_ai_v3_s1794100001
+g3_hilly_ai_v3_s1794100001
+
+# 16 Nov 22:15: AI arm before the midhaul guard (UAV trapped 15 min at a
+# measured 10 dB midhaul in urban); superseded, rerun with the guard.
+g3_urban_ai_v3_s1794100001
+g3_damaged0_ai_v3_s1794100001
+g3_rural_ai_v3_s1794100001_r1
+g3_hilly_ai_v3_s1794100001_r1
+# 17 Nov 04:15: midhaul guard targeted the bad spot itself (stale 22 dB reading), UAV held at 12 dB for 17 min; guard fixed (safe-point history), rerun as _r1
+g3_urban_ai_online_v3_s1794100001

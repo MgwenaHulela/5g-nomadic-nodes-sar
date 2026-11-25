@@ -31,7 +31,10 @@ find "$(cd "$(dirname "$0")" && pwd)/scripts" -name "__pycache__" -exec rm -rf {
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 # OAI tree with the built softmodems; set OAI_DIR to override (exported so
 # restart_ran.sh and auto_patrol.py use the same tree).
-export OAI_DIR="${OAI_DIR:-$HOME/openairinterface5g}"
+# Default is the patched tree (16 Nov): after a reboot OAI_DIR was no longer
+# exported and the stacks silently fell back to ~/openairinterface5g (no
+# file caps, no RLC/fading patches); the radio-thread pin check caught it.
+export OAI_DIR="${OAI_DIR:-$HOME/oai_sar}"
 
 # World selector: SAR_WORLD picks the Gazebo world (default open field).
 # The generated worlds share their obstacle geometry with channel_bridge.py,

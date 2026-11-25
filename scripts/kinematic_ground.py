@@ -54,8 +54,17 @@ def _setter(world, q):
     from gz.msgs10.boolean_pb2 import Boolean
     node = Node()
     time.sleep(1.5)                        # service discovery
+    parent = os.getppid()
     while True:
-        item = q.get()
+        # Exit with the parent (16 Nov): pkill on kinematic_ground.py killed only
+        # the parent; this spawn child (no script name in its cmdline) lived on,
+        # ~38 MB per bring-up, until 260 of them ran the PC out of memory.
+        if os.getppid() != parent:
+            return
+        try:
+            item = q.get(timeout=2.0)
+        except Exception:                  # queue.Empty
+            continue
         while not q.empty():               # only the newest batch matters
             item = q.get_nowait()
         for name, x, y, z, qz, qw in item:

@@ -44,23 +44,60 @@ sar_pin_self >/dev/null || { echo "cpu pinning failed"; exit 1; }
 log "worker up (stack s$K), queues: $QUEUES"
 while true; do
   [[ -f "$Q/STOP" || -f "$Q/STOP_s$K" ]] && { log "STOP file — exiting"; break; }
+  # Guards (16 Nov): a memory leak ran the PC out of memory at 01:41, the core
+  # broke and the workers burned 66 jobs as STACK_FAILED. Stop instead.
+  memav=$(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo)
+  if (( memav < ${SAR_MIN_MEM_GB:-6} )); then log "only ${memav} GB memory available — exiting (guard)"; break; fi
+  if (( ${fails_in_row:-0} >= ${SAR_MAX_FAILS_IN_ROW:-3} )); then log "${fails_in_row} bring-ups failed in a row — exiting (guard)"; break; fi
+  # Frozen phases (journal, 23 Nov; scripts/mission/freeze.py): a changed model,
+  # policy or stack file stops the worker BEFORE it claims a job.
+  frozen_bad=""
+  for ph in $QUEUES; do
+    if [[ -f "$Q/$ph/FREEZE.json" ]] && ls "$Q/$ph/pending"/*.job >/dev/null 2>&1; then
+      msg=$(python3 scripts/mission/freeze.py check "$ph" 2>&1) || frozen_bad="$ph: $msg"
+    fi
+  done
+  [[ -n "$frozen_bad" ]] && { log "$frozen_bad — exiting (freeze guard)"; break; }
   JOB=$(claim) || { log "queue empty — exiting"; break; }
-  unset RUN_ID WORLD MISSION POLICY SEED RUBBLE_DB DURATION SPLIT COND
+  unset RUN_ID WORLD MISSION POLICY SEED RUBBLE_DB DURATION SPLIT COND UE_ANT_M AI_MODEL
   # shellcheck disable=SC1090
   source "$JOB"
   D="logs/g3runs/$RUN_ID"; mkdir -p "$D"
   log "=== $RUN_ID ($COND, $MISSION, $POLICY, seed $SEED, ${DURATION}s, $SPLIT) ==="
   export SAR_WORLD="$WORLD" SAR_SPLIT="$SPLIT" SAR_MIDHAUL=radio SAR_CHANNEL=flat SAR_UAV=px4 \
          SAR_SEED="$SEED" SAR_RUBBLE_DB="$RUBBLE_DB" SAR_SENSORS=on SAR_VIDEO="$VIDEO"
+  # optional per-job settings (journal E2/E5, 23 Nov); absent = the code defaults
+  if [[ -n "${UE_ANT_M:-}" ]]; then export SAR_UE_ANT_M="$UE_ANT_M"; else unset SAR_UE_ANT_M; fi
+  if [[ -n "${AI_MODEL:-}" ]]; then export SAR_AI_MODEL="$PWD/$AI_MODEL"; else unset SAR_AI_MODEL; fi
   up=0
   for attempt in 1 2; do
+    # A bring-up killed by the 900 s timeout leaves its setsid PX4 running; the
+    # next bring-up then finds "PX4 server already running" and hangs (16 Nov,
+    # stack 1 lost 3 jobs). Clear leftover PX4 in THIS stack's netns only.
+    myns=$(readlink /proc/self/ns/net)
+    for pid in $(pgrep -f "px4_sitl_default/bi[n]/px4" 2>/dev/null); do
+      if [[ "$(readlink /proc/$pid/ns/net 2>/dev/null)" == "$myns" ]]; then
+        log "  stale PX4 pid $pid in this stack — killing"; kill -9 "$pid" 2>/dev/null
+      fi
+    done
+    rm -f /tmp/px4_lock-0 /tmp/px4-sock-0 2>/dev/null
     if timeout 900 bash start_full_stack.sh > "$D/stackup_$attempt.log" 2>&1; then up=1; break; fi
     log "  bring-up attempt $attempt failed: $(grep -m1 -E 'FATAL|ABORT' "$D/stackup_$attempt.log")"
   done
   verdict=""
   if [[ $up -ne 1 ]]; then
     verdict="STACK_FAILED"
+    fails_in_row=$(( ${fails_in_row:-0} + 1 ))
   else
+    fails_in_row=0
+    # a leftover mavsdk_server from bring-up's takeoff can still hold the
+    # MAVLink port and hijack the run's PX4 link (15 Nov): wait, then clear it
+    for i in $(seq 30); do ss -ulpn 2>/dev/null | grep -q ':14601 ' || break; sleep 1; done
+    if ss -ulpn 2>/dev/null | grep -q ':14601 '; then
+      for pid in $(ss -ulpn 2>/dev/null | grep ':14601 ' | grep -o 'pid=[0-9]*' | cut -d= -f2); do
+        log "  stale MAVLink holder pid $pid ($(cat /proc/$pid/comm 2>/dev/null)) — killing"; kill "$pid" 2>/dev/null
+      done; sleep 2
+    fi
     t0=$(date +%s)
     timeout $((DURATION + 600)) python3 scripts/mission/mission_runner.py --mission "$MISSION" \
       --policy "$POLICY" --duration "$DURATION" --seed "$SEED" --run-id "$RUN_ID" > "$D/mission.log" 2>&1
@@ -69,6 +106,8 @@ while true; do
     tail -500 /tmp/kinematic_ground.log > "$D/kinematic.log" 2>/dev/null
     tail -500 /tmp/midhaul_shaper.log > "$D/midhaul_shaper.log" 2>/dev/null
     cp /tmp/video_*.csv /tmp/video_rate_*.csv "$D/" 2>/dev/null       # per-robot video + rate control
+    cp "logs/summary_$RUN_ID.json" "logs/ext_$RUN_ID.csv" "logs/ctrl_$RUN_ID.csv" "$D/" 2>/dev/null   # journal metrics
+    [[ -f "logs/summary_$RUN_ID.json" ]] || verdict+="NO_SUMMARY;"
     rows=$(( $(wc -l < "logs/mission_$RUN_ID.csv" 2>/dev/null || echo 1) - 1 ))
     # the 3GPP channel must have been APPLIED during the run (the 14 Nov void run)
     chan=$(python3 - "$t0" <<'EOF'

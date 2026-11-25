@@ -1,0 +1,54 @@
+diff --git a/openair2/LAYER2/nr_rlc/nr_rlc_oai_api.c b/openair2/LAYER2/nr_rlc/nr_rlc_oai_api.c
+index 348c489df1..6a49ee7b76 100644
+--- a/openair2/LAYER2/nr_rlc/nr_rlc_oai_api.c
++++ b/openair2/LAYER2/nr_rlc/nr_rlc_oai_api.c
+@@ -1,3 +1,4 @@
++#include <stdlib.h>
+ /*
+  * SPDX-License-Identifier: LicenseRef-CSSL-1.0
+  */
+@@ -772,6 +773,26 @@ void nr_rlc_add_srb(int ue_id, int srb_id, const NR_RLC_BearerConfig_t *rlc_Bear
+   nr_rlc_manager_unlock(nr_rlc_ue_manager);
+ }
+ 
++
++/* SAR (15 Nov 2026): optional cap on the DRB transmit buffer, read from the
++ * environment so it applies only where set (the emulated UEs). OAI implements
++ * no PDCP discard timer and holds up to RLC_TX_MAXSIZE (x5 for AM) per bearer,
++ * so after an outage the UE sent minutes-old data for minutes. A fielded modem
++ * bounds this; SAR_RLC_TX_MAXSIZE (bytes) emulates that bound. */
++static int sar_drb_tx_maxsize(int am)
++{
++  static int v = -1;
++  if (v < 0) {
++    const char *e = getenv("SAR_RLC_TX_MAXSIZE");
++    v = (e != NULL && atoi(e) > 0) ? atoi(e) : 0;
++    if (v > 0)
++      LOG_I(RLC, "SAR: DRB RLC tx buffer capped at %d bytes\n", v);
++  }
++  if (v == 0)
++    return RLC_TX_MAXSIZE;
++  return am ? (v + 4) / 5 : v; /* new_nr_rlc_entity_am() multiplies by 5 */
++}
++
+ static void add_drb_am(int ue_id, int drb_id, const NR_RLC_BearerConfig_t *rlc_BearerConfig)
+ {
+   struct NR_RLC_Config *r = rlc_BearerConfig->rlc_Config;
+@@ -822,7 +843,7 @@ static void add_drb_am(int ue_id, int drb_id, const NR_RLC_BearerConfig_t *rlc_B
+     LOG_E(RLC, "DRB %d already exists for UE %d, do nothing\n", drb_id, ue_id);
+   } else {
+     nr_rlc_entity_t *nr_rlc_am = new_nr_rlc_entity_am(RLC_RX_MAXSIZE,
+-                                                      RLC_TX_MAXSIZE,
++                                                      sar_drb_tx_maxsize(1),
+                                                       deliver_sdu, ue,
+                                                       successful_delivery, ue,
+                                                       max_retx_reached, ue,
+@@ -877,7 +898,7 @@ static void add_drb_um(int ue_id, int drb_id, const NR_RLC_BearerConfig_t *rlc_B
+     LOG_E(RLC, "DEBUG add_drb_um: warning DRB %d already exist for ue %d, do nothing\n", drb_id, ue_id);
+   } else {
+     nr_rlc_entity_t *nr_rlc_um = new_nr_rlc_entity_um(RLC_RX_MAXSIZE,
+-                                                      RLC_TX_MAXSIZE,
++                                                      sar_drb_tx_maxsize(0),
+                                                       deliver_sdu, ue,
+                                                       t_reassembly,
+                                                       sn_field_length);

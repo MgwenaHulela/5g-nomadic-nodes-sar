@@ -1,0 +1,40 @@
+{
+ "held_out_world": "hilly",
+ "n_train": 153120,
+ "n_held_out": 32480,
+ "features": [
+  "d2_cur",
+  "d3_cur",
+  "elev_cur",
+  "d2_cand",
+  "d3_cand",
+  "elev_cand",
+  "cand_h_above_robot",
+  "ul_snr_db",
+  "ul_bler",
+  "ul_mcs",
+  "cqi",
+  "ph_db",
+  "ul_retx",
+  "c2_deliv",
+  "c2_p95",
+  "c2_dl_p95",
+  "aoi_ms",
+  "vid_mbps",
+  "ready_now"
+ ],
+ "held_out_auc": 0.834,
+ "params": {
+  "n_estimators": 300,
+  "learning_rate": 0.05,
+  "num_leaves": 31,
+  "min_child_samples": 50,
+  "subsample": 0.8,
+  "colsample_bytree": 0.8,
+  "verbose": -1
+ },
+ "data_dirs": [
+  "logs/stacks/s1",
+  "logs/stacks/s2"
+ ]
+}

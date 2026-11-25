@@ -244,3 +244,10 @@ Schedule:
 | Baselines + exploration, 20 min each | 80 + 30 | Mon about 07:30 |
 | Train the model, then AI arm + ablation | 40 + 30 | Mon about 22:00 |
 | Hard stop for new runs | | Tue 18:00 |
+
+Sensitivity analysis added 15 Nov, before any v2 baseline or AI result was read: **on-time video**.
+
+- Definition: default thresholds plus mean video latency ≤ 1 s in that second (`analyse.py`, setting `ontime`).
+- It is a latency-based approximation: the collector logs per-second mean latency, not per-frame arrival times.
+- It is reported beside the main result; the decision rule stays on the default setting.
+- On the 8 smoke runs it changed all-4 ready by at most 0.7 points.

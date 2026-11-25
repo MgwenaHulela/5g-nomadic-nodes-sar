@@ -190,6 +190,9 @@ step=5
 for r in "${ROBOT_NAMES[@]}"; do
   tun="${ROBOT_TUN[$r]}"; conf="${ROBOT_CONF[$r]}"; log="${ROBOT_LOG[$r]}"
   echo "== $step. Start UE $r =="
+  # UE-only RLC buffer cap (oai_patches/rlc_drb_tx_cap.patch, 15 Nov): ~1 s of
+  # uplink, as a fielded modem bounds it; 0 = OAI default (10 MB, x5 for AM)
+  SAR_RLC_TX_MAXSIZE="${SAR_RLC_TX_MAXSIZE:-300000}" \
   nohup "${OAI_PIN[@]}" ./cmake_targets/ran_build/build/nr-uesoftmodem \
     --telnetsrv --rfsim -O "$CONF_DIR/$conf" $UE_ARGS ${UE_CHAN_OF[$r]:-} \
     > "$log" 2>&1 &

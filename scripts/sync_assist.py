@@ -92,7 +92,7 @@ class SyncAssist:
         """Returns True while the robot's links must get the clean channel."""
         self._scan(r, now)
         limit = LIMIT_LOS_DB if los else LIMIT_NLOS_DB
-        eligible = dl_mean_ploss is not None and dl_mean_ploss <= limit
+        eligible = bool(dl_mean_ploss is not None and dl_mean_ploss <= limit)  # numpy bool_ broke json.dump (15 Nov)
         self.eligible[r] = eligible
         a = self.assist_since[r]
         srch = round(now - self.search_since[r], 1) if self.search_since[r] else ""
@@ -122,6 +122,9 @@ class SyncAssist:
                   "assist": self.assist_since[r] is not None, "eligible": self.eligible[r],
                   "n_assist": self.n_assist[r], "t": now} for r in self.robots}
         tmp = STATE_FILE + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(st, f)
-        os.replace(tmp, STATE_FILE)
+        try:  # never let the state file kill the channel bridge
+            with open(tmp, "w") as f:
+                json.dump(st, f, default=lambda o: o.item() if hasattr(o, "item") else str(o))
+            os.replace(tmp, STATE_FILE)
+        except Exception as e:
+            print(f"  [SYNC_ASSIST] publish failed: {e}", flush=True)

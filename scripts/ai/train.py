@@ -15,6 +15,7 @@ report next to it).
 """
 import glob
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -26,6 +27,11 @@ sys.path.insert(0, str(HERE))
 from features import robot_features, HORIZON_S          # noqa: E402
 
 ROBOTS = ["alpha", "bravo", "charlie", "delta"]
+# Features of the MOVE itself are not used (16 Nov 23:10, model B): in the
+# exploration flights they encode the fixed 45 s waypoint schedule, not
+# coverage, and made the UAV hop between candidates (held-out AUC unchanged
+# within 0.01 without them; scripts/ai/model_eval_v3_19feat_20261116.json).
+DROP_FEATURES = ("move_m", "delev", "d3_ratio_db")
 KPI_COLS = ["c2_deliv_pct", "c2_p95_ms", "c2_dl_p95_ms", "telem_aoi_ms", "vid_mbps", "duty_ready",
             "mac_ul_snr_db", "mac_ul_bler", "mac_ul_mcs", "mac_cqi", "mac_ph_db", "mac_ul_retx_share"]
 
@@ -56,13 +62,25 @@ def samples(csv_path, meta):
     return rows
 
 
+
+def excluded_runs():
+    """Run IDs listed in scripts/mission/excluded_runs.txt (bad runs, logs kept)."""
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../mission/excluded_runs.txt")
+    try:
+        return {l.strip() for l in open(p) if l.strip() and not l.startswith("#")}
+    except OSError:
+        return set()
+
+
 def main():
+    excl = excluded_runs()
     dirs = sys.argv[1:] or ["logs/stacks/s1", "logs/stacks/s2"]
     rows = []
     for d in dirs:
         for js in glob.glob(f"{d}/mission_*.json"):
             meta = json.load(open(js))
-            if meta.get("policy") != "explore" or "_v2_" not in meta.get("run_id", ""):
+            if (meta.get("policy") != "explore" or f"_{os.environ.get('TRAIN_VERSION', 'v3')}_" not in meta.get("run_id", "")
+                    or meta.get("run_id") in excl):
                 continue                      # v2 only: pre-fix runs are never pooled (15 Nov)
             csvp = js[:-5] + ".csv"
             if Path(csvp).exists():
@@ -70,7 +88,7 @@ def main():
     if not rows:
         sys.exit("no exploration data found")
     df = pd.DataFrame(rows)
-    feats = [c for c in df.columns if c not in ("label", "terrain")]
+    feats = [c for c in df.columns if c not in ("label", "terrain") + DROP_FEATURES]
     import lightgbm as lgb
     from sklearn.metrics import roc_auc_score
     params = dict(n_estimators=300, learning_rate=0.05, num_leaves=31, min_child_samples=50,

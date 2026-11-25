@@ -114,7 +114,14 @@ class Px4Uav:
         self.loop = asyncio.new_event_loop()
         self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
         self.thread.start()
-        self.drone = System()
+        import socket
+        with socket.socket() as _s:          # own mavsdk_server port: the default 50051 is shared, and a
+            _s.bind(("127.0.0.1", 0))      # leftover server from bring-up hijacked a run (15 Nov)
+            _port = _s.getsockname()[1]
+        self.drone = System(port=_port)
+        self._recovering = False
+        self._off_since = None
+        self.recoveries = 0
         self.state = "init"           # init | flying | swap_return | swap_ground | swap_takeoff
         self.target = None            # ENU target of the last goto
         self.flying_ok = None         # asyncio.Event, set while not swapping
@@ -185,6 +192,16 @@ class Px4Uav:
             dist = math.dist((x, y, z), tgt) if tgt else None
             self.telem["enu"] = (x, y, z)
             bat = self.telem.get("bat")
+            # PX4 leaves offboard on a failsafe (offboard loss -> Return when the
+            # midhaul drops). Once commands get through again, take back control.
+            mode = str(self.telem.get("mode", ""))
+            if self.state == "flying" and not self._recovering and mode and "OFFBOARD" not in mode:
+                self._off_since = self._off_since or time.time()
+                if time.time() - self._off_since > 3.0:
+                    self._recovering = True
+                    asyncio.ensure_future(self._recover(mode))
+            else:
+                self._off_since = None
             if self.state == "flying" and bat is not None and bat <= SWAP_PCT:
                 self.state = "swap_return"         # claim it before the task starts
                 asyncio.ensure_future(self._swap())
@@ -227,6 +244,34 @@ class Px4Uav:
         self.state = "flying"
         self.flying_ok.set()
         self.log("[px4] engaged: offboard from current position")
+
+    async def _recover(self, mode):
+        """Back to offboard after a failsafe; take off again if PX4 landed."""
+        try:
+            self.flying_ok.clear()
+            self.recoveries += 1
+            if not self.telem.get("in_air"):
+                self.log(f"[px4] recovery #{self.recoveries}: landed in {mode}, taking off again")
+                for _ in range(60):                     # PX4 auto-disarms after landing
+                    if not self.telem.get("armed"):
+                        break
+                    await asyncio.sleep(1.0)
+                await self._takeoff(40.0, release=False)
+            else:
+                self.log(f"[px4] recovery #{self.recoveries}: in {mode}, re-entering offboard")
+                pv = await self._first(self.drone.telemetry.position_velocity_ned())
+                await self.drone.offboard.set_position_ned(
+                    PositionNedYaw(pv.position.north_m, pv.position.east_m, pv.position.down_m, 0))
+                await asyncio.wait_for(self.drone.offboard.start(), 10.0)
+            self.state = "flying"
+            self.log(f"[px4] recovery #{self.recoveries} done")
+        except Exception as e:                           # noqa: BLE001  (link still down: retry)
+            self.log(f"[px4] recovery #{self.recoveries} failed: {e}")
+            await asyncio.sleep(5.0)
+        finally:
+            if self.state == "flying":
+                self.flying_ok.set()
+            self._recovering = False
 
     async def _takeoff(self, alt, release=True):
         await self.drone.action.set_takeoff_altitude(float(alt))

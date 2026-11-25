@@ -11,7 +11,9 @@ when SAR_WORLD = sar_g3_*.
              profile (hilly); a terrain-blocked link counts as NLoS for fading
   indoor     38.901 O2I: base PL to the outer wall + PL_tw + 0.5 d_in, with
              d_in MEASURED along the ray; damaged / collapsed buildings add
-             SAR_RUBBLE_DB (swept, row 4) and use the high-loss wall model
+             SAR_RUBBLE_DB (swept, row 4) on top of the LOW-loss wall model
+             (SAR_COLLAPSED_O2I; 15 Nov: a collapsed shell is open, and with the
+             high-loss model every indoor robot was out of reach at 0 dB rubble)
   canopy     ITU-R P.833 excess loss for the ray's length inside tree crowns
   shadowing  log-normal, correlated over the robot's displacement with the
              scenario's decorrelation distance (seeded)
@@ -26,9 +28,10 @@ import channel3gpp as c3
 from world_geom import WorldGeom
 
 FC_GHZ = 3.31968
-UE_ANT_M = 0.3
+UE_ANT_M = float(os.environ.get("SAR_UE_ANT_M", "0.3"))   # robot antenna above ground (E5 sweep, 23 Nov)
 RUBBLE_DB = float(os.environ.get("SAR_RUBBLE_DB", "0"))     # extra loss in damaged buildings (swept)
 COLLAPSED_STATES = ("damaged", "collapsed")
+COLLAPSED_O2I = os.environ.get("SAR_COLLAPSED_O2I", "low")       # "low" (v3, 15 Nov 22:00) | "high"
 
 
 class G3Channel:
@@ -36,6 +39,8 @@ class G3Channel:
         self.geom = WorldGeom(world)
         self.kind = self.geom.meta["scenario"]          # RMa | urban
         self.shadow = c3.Shadowing(seed)
+        print(f"[g3] {world}: UE antenna {UE_ANT_M} m, rubble {RUBBLE_DB} dB, collapsed O2I {COLLAPSED_O2I}",
+              flush=True)
 
     def scenario(self, uav):
         if self.kind != "urban":
@@ -62,7 +67,7 @@ class G3Channel:
         parts["diffraction_db"] = round(diff, 2)
         o2i = 0.0
         if g["indoor"] is not None:
-            model = "high" if g["indoor"]["state"] in COLLAPSED_STATES else g["indoor"]["o2i"]
+            model = COLLAPSED_O2I if g["indoor"]["state"] in COLLAPSED_STATES else g["indoor"]["o2i"]
             o2i, sig_p = c3.o2i_loss(FC_GHZ, g["indoor"]["d_in_m"], model)
             if g["indoor"]["state"] in COLLAPSED_STATES:
                 o2i += RUBBLE_DB

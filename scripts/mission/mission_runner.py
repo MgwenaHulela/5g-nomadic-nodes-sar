@@ -19,6 +19,7 @@ Policies (UAV placement; arms of the experiment):
   centroid  B1: fly over the centroid of the robots' GPS positions, 40 m AGL
   explore   data collection: visit varied positions and altitudes
   ai        the trained model (scripts/ai/, added later)
+  centroid_mh  B2 (journal, 23 Nov): B1 + the AI's midhaul guard (scripts/ai/ai_policy.py)
 
 Everything random (sectors, routes, building order, exploration) comes from
 --seed, so the same seed gives the same robot paths in every arm (paired).
@@ -31,6 +32,15 @@ Outputs (logs/):
   mission_<run_id>.json     the run's setup (world, mission, policy, seed, ...)
   plus the stream collectors' own CSVs, fastradio_<run_id>.csv and
   px4_telemetry_<run_id>.csv
+  ext_<run_id>.csv          (23 Nov) one row per second: critical-ready per
+                            robot, F1/MAVLink impairment (netem delay, loss,
+                            rate, queue drops/backlog), cumulative flight
+                            distance, midhaul-guard state
+  ctrl_<run_id>.csv         (23 Nov) one row per placement-policy call: compute
+                            time, target, guard state
+  summary_<run_id>.json     (23 Nov) per-run metrics after warm-up (duty and
+                            critical readiness, worst robot, outages, F1,
+                            distance, controller timing)
 
     SAR_WORLD=sar_g3_urban python3 scripts/mission/mission_runner.py \\
         --mission damaged --policy hover --duration 1200 --seed 1 --run-id test1
@@ -64,7 +74,33 @@ from site_ground import Ground           # noqa: E402
 SPEED_MS = 1.5                 # legged robot / rescuer pace on the flat; Tobler-scaled on slopes
 WP_TOL_M = 2.0
 HOVER_AGL = 40.0
+MH_GUARD_DB = float(os.environ.get("SAR_MH_GUARD_DB", "18"))   # explore: retreat below this midhaul SNR
+MH_GOOD_DB = float(os.environ.get("SAR_MH_GOOD_DB", "22"))     # explore: remember positions above this
 UAV_PERIOD_S = 5.0
+LEG_TIMEOUT_S = float(os.environ.get("SAR_LEG_TIMEOUT_S", "8"))
+CLEARANCE_M = float(os.environ.get("SAR_CLEARANCE_M", "20"))   # min height above ground along every leg (16 Nov)
+
+
+def clear_leg(cur, leg, ground, clear=None, step=3.0):
+    """Terrain clearance for EVERY arm (16 Nov). A leg's target height is set
+    above the ground at its end, but the straight path can pass over higher
+    ground (an exploration leg skimmed a hilltop 4-5 m up). Sample the ground
+    along the path; if any point is lower than `clear` metres below the line,
+    climb vertically first, to the highest ground on the path plus `clear`.
+    The next leg is then checked again from the higher position. Never lowers."""
+    clear = CLEARANCE_M if clear is None else clear
+    n = max(2, int(math.dist(cur[:2], leg[:2]) / step) + 1)
+    need = -1e9
+    for i in range(n + 1):
+        f = i / n
+        x, y = cur[0] + (leg[0] - cur[0]) * f, cur[1] + (leg[1] - cur[1]) * f
+        z = cur[2] + (leg[2] - cur[2]) * f
+        need = max(need, ground(x, y) + clear - z)
+    if need <= 0:
+        return tuple(leg)
+    top = max(ground(cur[0] + (leg[0] - cur[0]) * i / n, cur[1] + (leg[1] - cur[1]) * i / n)
+              for i in range(n + 1)) + clear
+    return (cur[0], cur[1], max(cur[2], top))
 WARMUP_S = 20.0                # streams settle; analysis drops the first rows
 # Default duty-ready setting (design doc; C2 revised 14 Nov, user option 2):
 # C2 = the COMMAND reaching the robot: one-way downlink delivery >= 99.9 %
@@ -72,6 +108,10 @@ WARMUP_S = 20.0                # streams settle; analysis drops the first rows
 # Round trip is still logged (c2_p95_ms) for reference.
 DUTY = {"c2_dl_deliv": 99.9, "c2_dl_p95": 50.0, "aoi_ms": 1000.0, "sens_deliv": 95.0,
         "vid_mbps": 0.48, "vid_frames": 95.0}
+# Critical readiness (journal, 23 Nov): the safety-critical subset of duty
+# readiness, i.e. the robot can be commanded and tracked (C2 + telemetry at
+# the DUTY thresholds); LiDAR, thermal and video are not required.
+CRITICAL = ("c2", "telemetry")
 SENSOR_COLS = ["timestamp", "robot", "stream", "sent", "delivered", "delivery_pct",
                "goodput_kbps", "latency_ms", "latency_p95_ms", "aoi_ms"]
 RLF_CONFIRM_S = ap.RLF_CONFIRM_S
@@ -283,6 +323,7 @@ class Runner:
             time.sleep(0.1)
 
     # UAV ------------------------------------------------------------------
+    # (midhaul guard thresholds: MCS0 needs 5 dB; the link is down below 3 dB)
     def policy_target(self, rng):
         g = self.ground
         if self.a.policy == "hover":
@@ -296,6 +337,22 @@ class Runner:
         if self.a.policy == "centroid":
             return (cx, cy, g(cx, cy) + HOVER_AGL)
         if self.a.policy == "explore":
+            # Midhaul guard (15 Nov): the problem constrains placement to a live
+            # midhaul, and a dead one also cuts the UAV's own MAVLink (PX4 then
+            # returns home). Uses only the measured midhaul SNR, as a fielded system
+            # would: below MH_GUARD_DB, fall back to the last point that had MH_GOOD_DB.
+            snr = self.last_mh_snr
+            with self.lock:
+                cur = self.pose.get("sar_uav")
+            if snr is not None and cur:
+                if snr >= MH_GOOD_DB:
+                    self._mh_good = tuple(cur[:3])
+                elif snr < MH_GUARD_DB and getattr(self, "_mh_good", None):
+                    if getattr(self, "_explore", None) != self._mh_good:
+                        print(f"[uav] midhaul {snr:.1f} dB < {MH_GUARD_DB} dB: back to {self._mh_good}", flush=True)
+                    self._explore = self._mh_good
+                    self._next_explore = time.time() + 45.0
+                    return self._explore
             # every EXPLORE_DWELL_S a new point: around the team, varied altitude
             if time.time() >= getattr(self, "_next_explore", 0):
                 self._next_explore = time.time() + 45.0
@@ -306,7 +363,34 @@ class Runner:
                 x, y = max(-lim, min(lim, x)), max(-lim, min(lim, y))
                 self._explore = (x, y, g(x, y) + rng.uniform(25, 100))
             return self._explore
-        if self.a.policy.startswith("ai"):
+        if self.a.policy == "oracle":
+            # UPPER BOUND (16 Nov): knows the map and channel model; never feeds the AI
+            # runs in its own clean interpreter (the runner's sys.path puts the
+            # system numpy first, which breaks trimesh); JSON lines over a pipe
+            if getattr(self, "_oracle", None) is None:
+                env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+                self._oracle = subprocess.Popen(
+                    ["/usr/bin/python3", "-u", str(HERE / "oracle_policy.py"), "serve", self.world],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
+                hello = self._oracle.stdout.readline()
+                print(f"[oracle] helper up: {hello.strip()}", flush=True)
+                self._oracle_t = None
+            with self.lock:
+                robots = {r: list(self.pose[self.model[r]][:3]) for r in self.robots if self.model[r] in self.pose}
+                cur = self.pose.get("sar_uav")
+            self._oracle.stdin.write(json.dumps({"uav": list(cur[:3]) if cur else None, "robots": robots}) + "\n")
+            self._oracle.stdin.flush()
+            rep = json.loads(self._oracle.stdout.readline())
+            if rep.get("error") or not rep.get("target"):
+                print(f"[oracle] no target: {rep}", flush=True)
+                return self._oracle_t or self.uav_target
+            t = tuple(rep["target"])
+            if t != self._oracle_t:
+                print(f"[oracle] target {tuple(round(v, 1) for v in t)} score {rep['score']} "
+                      f"({rep['n']} candidates, {rep['s']} s)", flush=True)
+            self._oracle_t = t
+            return t
+        if self.a.policy.startswith("ai") or self.a.policy == "centroid_mh":
             sys.path.insert(0, str(SCRIPTS / "ai"))
             from ai_policy import choose            # scripts/ai/ai_policy.py
             return choose(self)
@@ -321,7 +405,9 @@ class Runner:
         self.uav.engage()
         rng = random.Random(self.a.seed * 7919 + 11)
         while self.running.is_set():
+            c0 = time.perf_counter()
             t = self.policy_target(rng)
+            self.ctrl_log(t, (time.perf_counter() - c0) * 1e3)
             self.uav_target = t
             with self.lock:
                 cur = self.pose.get("sar_uav")
@@ -330,12 +416,57 @@ class Runner:
                 d = math.dist(cur[:3], t)
                 k = min(1.0, 30.0 / d)
                 leg = tuple(cur[i] + (t[i] - cur[i]) * k for i in range(3))
+                leg = clear_leg(cur[:3], leg, self.ground)
                 try:
-                    self.uav.goto(*leg)
+                    # short timeout: a 30 m leg takes ~6 s; the old default (300 s)
+                    # blocked the loop while the midhaul was down, so the policy and
+                    # its midhaul guard were not re-evaluated for minutes (15 Nov)
+                    self.uav.goto(*leg, timeout=LEG_TIMEOUT_S)
                 except Exception as e:                           # noqa: BLE001
                     print(f"[uav] goto failed: {e}", flush=True)
             else:
                 time.sleep(UAV_PERIOD_S)
+
+    def policy_obj(self):
+        try:
+            import ai_policy
+            return ai_policy._POLICY.get(self.a.policy)
+        except ImportError:
+            return None
+
+    def ctrl_log(self, t, ms):
+        """Controller timing (journal): one row per policy call."""
+        if getattr(self, "_ctrl", None) is None:
+            self._ctrl = open(self.log_dir / f"ctrl_{self.a.run_id}.csv", "w")
+            self._ctrl.write("t_s,compute_ms,tgt_x,tgt_y,tgt_z,new_target,guard,n_guard\n")
+            self._ctrl_last, self.ctrl_ms = None, []
+        po = self.policy_obj()
+        new = int(t != self._ctrl_last)
+        self._ctrl_last = t
+        self.ctrl_ms.append(ms)
+        self._ctrl.write(f"{time.time() - getattr(self, 't0', time.time()):.1f},{ms:.2f},"
+                         f"{t[0]:.1f},{t[1]:.1f},{t[2]:.1f},{new},{int(bool(po and po.guard))},"
+                         f"{po.n_guard if po else 0}\n")
+        self._ctrl.flush()
+
+    @staticmethod
+    def f1_stats():
+        """The F1 + MAVLink netem band (midhaul_shaper.py, handle 40:):
+        cumulative packets sent and dropped, and the backlog in packets."""
+        try:
+            out = subprocess.run(["tc", "-s", "qdisc", "show", "dev", "lo"], capture_output=True,
+                                 text=True, timeout=2).stdout.splitlines()
+        except Exception:                                        # noqa: BLE001
+            return {}
+        for i, ln in enumerate(out):
+            if ln.startswith("qdisc netem 40:"):
+                import re
+                blk = " ".join(out[i:i + 3])
+                m1 = re.search(r"Sent \d+ bytes (\d+) pkt \(dropped (\d+)", blk)
+                m2 = re.search(r"backlog \S+ (\d+)p", blk)
+                return {"sent": int(m1.group(1)) if m1 else None, "dropped": int(m1.group(2)) if m1 else None,
+                        "backlog": int(m2.group(1)) if m2 else None}
+        return {}
 
     # watchdog (same safeguards as auto_patrol: sustained loss, uplink
     # corroboration, targeted re-attach, abort after repeated failures) ------
@@ -524,6 +655,7 @@ class Runner:
         except (OSError, ValueError):
             pass
         mac = self.mac.read()
+        ext_r = []
         agl = round(u[2] - self.ground(u[0], u[1]), 2) if u[0] is not None else ""
         row = [datetime.now(timezone.utc).isoformat(), round(now - t0, 1),
                *(round(v, 2) if v is not None else "" for v in u[:3]), agl,
@@ -545,6 +677,10 @@ class Runner:
                      and (v.get("goodput_mbps") or 0) >= DUTY["vid_mbps"]
                      and (v.get("frame_delivery_pct") or 0) >= DUTY["vid_frames"])
             n_ready += int(ready)
+            crit = (c2["dl_deliv_pct"] is not None and c2["dl_deliv_pct"] >= DUTY["c2_dl_deliv"]
+                    and c2["dl_p95"] is not None and c2["dl_p95"] <= DUTY["c2_dl_p95"]
+                    and f(tel.get("aoi")) is not None and f(tel.get("aoi")) <= DUTY["aoi_ms"])
+            ext_r.append((int(ready), int(crit)))
             row += [*(round(x, 2) if isinstance(x, float) else x for x in p[:3]), self.wp[r],
                     self.events[r], c2["n"], c2["deliv_pct"] if c2["deliv_pct"] is not None else "",
                     *(c2[k] if c2[k] is not None else "" for k in ("p50", "p95", "p99", "dl_deliv_pct",
@@ -563,7 +699,92 @@ class Runner:
             self.events[r] = ""
         self.last_mh_snr = mh.get("snr_db") if mh else None
         self.ready_hist.append((now, n_ready))
+        # journal extension (ext_<run_id>.csv), same second
+        if u[0] is not None:
+            if getattr(self, "_last_u", None) is not None:
+                self.flown_m += math.dist(self._last_u, u[:3])
+            self._last_u = tuple(u[:3])
+        f1 = self.f1_stats()
+        po = self.policy_obj()
+        self.ext = [round(now - t0, 1), *(mh.get(k, "") for k in ("up", "snr_db", "rate_mbit", "delay_ms", "loss_pct")),
+                    *(f1.get(k, "") if f1.get(k) is not None else "" for k in ("sent", "dropped", "backlog")),
+                    round(self.flown_m, 1), int(bool(po and po.guard))]
+        self.ext = [int(v) if isinstance(v, bool) else v for v in self.ext]
+        for rd, cr in ext_r:
+            self.ext += [rd, cr]
         return row + [int(n_ready == len(self.robots)), n_ready]
+
+    def ext_header(self):
+        return (["t_s", "mh_up", "mh_snr_db", "mh_rate_mbit", "mh_delay_ms", "mh_loss_pct",
+                 "f1_sent_pkts", "f1_dropped_pkts", "f1_backlog_pkts", "flown_m", "guard"]
+                + [f"{r}_{k}" for r in self.robots for k in ("duty_ready", "crit_ready")])
+
+    def summary(self):
+        """Per-run metrics after warm-up (journal, 23 Nov); summary_<run_id>.json."""
+        import statistics as st
+        rows = [e for e in self.ext_rows if e["t_s"] >= WARMUP_S]
+        if not rows:
+            return {"error": "no rows after warm-up"}
+        n = len(rows)
+
+        def longest(bits):
+            best = cur = 0
+            for b in bits:
+                cur = cur + 1 if not b else 0
+                best = max(best, cur)
+            return best
+
+        def episodes(bits):
+            return sum(1 for a, b in zip([1] + bits, bits) if a and not b)
+
+        out = {"run_id": self.a.run_id, "policy": self.a.policy, "seed": self.a.seed,
+               "world": self.world, "rubble_db": float(os.environ.get("SAR_RUBBLE_DB", "0")),
+               "seconds": n, "warmup_s": WARMUP_S, "aborted": self.abort,
+               "ue_ant_m": float(os.environ.get("SAR_UE_ANT_M", "0.3")),
+               "ai_model": os.environ.get("SAR_AI_MODEL", "scripts/ai/model.txt")}
+        for kind in ("duty", "crit"):
+            per = {r: [e[f"{r}_{kind}_ready"] for e in rows] for r in self.robots}
+            allr = [int(all(per[r][i] for r in self.robots)) for i in range(n)]
+            out[f"{kind}_all_pct"] = round(100 * sum(allr) / n, 2)
+            out[f"{kind}_ge3_pct"] = round(100 * sum(int(sum(per[r][i] for r in self.robots) >= 3)
+                                                     for i in range(n)) / n, 2)
+            out[f"{kind}_robot_pct"] = {r: round(100 * sum(v) / n, 2) for r, v in per.items()}
+            out[f"{kind}_worst_robot_pct"] = min(out[f"{kind}_robot_pct"].values())
+            out[f"{kind}_mean_robot_pct"] = round(st.mean(out[f"{kind}_robot_pct"].values()), 2)
+            out[f"{kind}_longest_outage_s"] = {r: longest(v) for r, v in per.items()}
+            out[f"{kind}_max_outage_s"] = max(out[f"{kind}_longest_outage_s"].values())
+            out[f"{kind}_outage_episodes"] = {r: episodes(v) for r, v in per.items()}
+            out[f"{kind}_team_longest_outage_s"] = longest(allr)
+        f = self._f
+        snr = [f(e["mh_snr_db"]) for e in rows if f(e["mh_snr_db"]) is not None]
+        dl = [f(e["mh_delay_ms"]) for e in rows if f(e["mh_delay_ms"]) is not None]
+        ls = [f(e["mh_loss_pct"]) for e in rows if f(e["mh_loss_pct"]) is not None]
+        rt = [f(e["mh_rate_mbit"]) for e in rows if f(e["mh_rate_mbit"]) is not None]
+        sent = [f(e["f1_sent_pkts"]) for e in rows if f(e["f1_sent_pkts"]) is not None]
+        drop = [f(e["f1_dropped_pkts"]) for e in rows if f(e["f1_dropped_pkts"]) is not None]
+        bl = [f(e["f1_backlog_pkts"]) for e in rows if f(e["f1_backlog_pkts"]) is not None]
+        out["f1"] = {
+            "snr_min_db": min(snr) if snr else None, "snr_median_db": st.median(snr) if snr else None,
+            "s_below_18db": sum(1 for v in snr if v < 18.0),
+            "s_down": sum(1 for e in rows if str(e["mh_up"]) in ("0", "False")),
+            "longest_down_s": longest([int(str(e["mh_up"]) not in ("0", "False")) for e in rows]),
+            "s_loss_gt0": sum(1 for v in ls if v > 0), "loss_mean_pct": round(st.mean(ls), 3) if ls else None,
+            "delay_mean_ms": round(st.mean(dl), 3) if dl else None, "delay_max_ms": max(dl) if dl else None,
+            "rate_min_mbit": min(rt) if rt else None, "rate_median_mbit": st.median(rt) if rt else None,
+            "pkts_sent": (sent[-1] - sent[0]) if len(sent) > 1 else None,
+            "pkts_dropped": (drop[-1] - drop[0]) if len(drop) > 1 else None,
+            "backlog_max_pkts": max(bl) if bl else None}
+        out["flown_m"] = round(rows[-1]["flown_m"] - rows[0]["flown_m"], 1)
+        ms = sorted(getattr(self, "ctrl_ms", []))
+        po = self.policy_obj()
+        out["controller"] = {
+            "calls": len(ms),
+            "compute_ms_p50": round(ms[len(ms) // 2], 2) if ms else None,
+            "compute_ms_p95": round(ms[max(0, math.ceil(0.95 * len(ms)) - 1)], 2) if ms else None,
+            "compute_ms_max": round(ms[-1], 2) if ms else None,
+            "guard_trips": po.n_guard if po else 0,
+            "s_in_guard": sum(int(e["guard"]) for e in rows)}
+        return out
 
     # main -------------------------------------------------------------------
     def run(self):
@@ -573,6 +794,8 @@ class Runner:
                  "robot_qos": self.a.qos,
                  "rubble_db": float(os.environ.get("SAR_RUBBLE_DB", "0")), "duty_default": DUTY,
                  "speed_ms": SPEED_MS, "hover_agl_m": HOVER_AGL, "warmup_s": WARMUP_S,
+                 "ue_ant_m": float(os.environ.get("SAR_UE_ANT_M", "0.3")),
+                 "ai_model": os.environ.get("SAR_AI_MODEL", "scripts/ai/model.txt"),
                  "waypoints": {r: len(p) for r, p in self.plans.items()},
                  "started_utc": datetime.now(timezone.utc).isoformat()}
         try:
@@ -582,12 +805,17 @@ class Runner:
             setup["stack"] = f"unavailable: {e}"
         (self.log_dir / f"mission_{self.a.run_id}.json").write_text(json.dumps(setup, indent=1, default=str))
         self.running.set()
+        self.flown_m, self.ext, self.ext_rows = 0.0, None, []
         self.start_gz()
         self.start_streams()
         for fn in (self.driver, self.uav_loop, self.watchdog):
             threading.Thread(target=fn, daemon=True).start()
-        t0 = time.time()
+        t0 = self.t0 = time.time()
         out = self.log_dir / f"mission_{self.a.run_id}.csv"
+        exf = open(self.log_dir / f"ext_{self.a.run_id}.csv", "w", newline="")
+        exw = csv.writer(exf)
+        exh = self.ext_header()
+        exw.writerow(exh)
         print(f"[mission] {self.world} {self.a.mission} policy={self.a.policy} seed={self.a.seed} "
               f"{self.a.duration}s -> {out}", flush=True)
         with open(out, "w", newline="") as fh:
@@ -601,11 +829,20 @@ class Runner:
                     r = self.row(t0)
                     w.writerow(r)
                     fh.flush()
+                    if self.ext:
+                        exw.writerow(self.ext)
+                        exf.flush()
+                        self.ext_rows.append(dict(zip(exh, self.ext)))
                     if int(r[1]) % 30 == 0:
                         print(f"[mission] t={r[1]:.0f}s all_ready={r[-2]} n_ready={r[-1]}", flush=True)
                 except Exception as e:                           # noqa: BLE001
                     print(f"[mission] row failed: {e}", flush=True)
         self.stop()
+        exf.close()
+        try:
+            (self.log_dir / f"summary_{self.a.run_id}.json").write_text(json.dumps(self.summary(), indent=1))
+        except Exception as e:                                   # noqa: BLE001
+            print(f"[mission] summary failed: {e!r}", flush=True)
         if self.abort:
             print(f"[mission] ABORTED: {self.abort}", flush=True)
             sys.exit(2)
@@ -640,7 +877,8 @@ class Runner:
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--mission", choices=list(MISSIONS), required=True)
-    p.add_argument("--policy", choices=["hover", "centroid", "explore", "ai", "ai_offline", "ai_online"],
+    p.add_argument("--policy", choices=["hover", "centroid", "centroid_mh", "explore", "ai", "ai_offline",
+                                        "ai_online", "ai_lowo", "oracle"],
                    required=True)
     p.add_argument("--duration", type=int, default=1200)
     p.add_argument("--seed", type=int, required=True)

@@ -1165,6 +1165,7 @@ def reattach_ue(model):
         chan_args = (f"--channelmod.modellist_ue_{rob}.[0].type TDL_A "
                      f"--channelmod.modellist_ue_{rob}.[0].ds_tdl {ds}")
         chan_env = f"SAR_RFSIM_REGEN_US={os.environ.get('SAR_RFSIM_REGEN_US', '1000')} "
+    chan_env += f"SAR_RLC_TX_MAXSIZE={os.environ.get('SAR_RLC_TX_MAXSIZE', '300000')} "   # UE RLC cap (15 Nov)
     launch = (f"cd {shlex.quote(OAI_DIR)} && {chan_env}nohup ./cmake_targets/ran_build/build/nr-uesoftmodem "
               f"--telnetsrv --rfsim -O {CONF_DIR}/{conf} {' '.join(UE_ARGS)} {chan_args} "
               f">> {log} 2>&1 &")

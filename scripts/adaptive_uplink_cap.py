@@ -76,9 +76,15 @@ class Link:
         tc("qdisc", "add", "dev", d, "root", "handle", "1:", "htb", "default", "10")
         tc("class", "add", "dev", d, "parent", "1:", "classid", "1:1", "htb",
            "rate", f"{self.cap}kbit", "ceil", f"{self.cap}kbit", "quantum", "1514")
-        for cls, rate, prio in (("1:10", "20kbit", "0"), ("1:20", "8kbit", "1")):
-            tc("class", "add", "dev", d, "parent", "1:1", "classid", cls, "htb", "rate",
-               rate, "ceil", f"{self.cap}kbit", "prio", prio, "quantum", "1514")
+        # Priority class (C2, telemetry, LiDAR, thermal, RTT probes) sits
+        # OUTSIDE the adaptive cap (15 Nov): it needs ~200 kbit/s, so under the
+        # 50 kbit floor it queued itself, the probes stayed slow, the cap never
+        # rose and the robot stayed down for the rest of the run. The cap now
+        # shapes video only; the modem's own queue is bounded by the UE RLC cap.
+        tc("class", "add", "dev", d, "parent", "1:", "classid", "1:10", "htb", "rate",
+           "2mbit", "ceil", "100mbit", "prio", "0", "quantum", "1514")
+        tc("class", "add", "dev", d, "parent", "1:1", "classid", "1:20", "htb", "rate",
+           "8kbit", "ceil", f"{self.cap}kbit", "prio", "1", "quantum", "1514")
         tc("qdisc", "add", "dev", d, "parent", "1:10", "handle", "10:", "pfifo", "limit", "20")
         # Video queue depth. 10 packets (Nov 11, CBR video) turns overload into
         # LOSS; the adaptive video's controller is delay-based and never saw it
@@ -131,8 +137,8 @@ class Link:
 
     def set(self, k):
         # `tc class change` resets omitted fields (prio -> 0), so restate them
+        # 1:10 (priority) is outside the cap and keeps its own ceiling (15 Nov)
         for cls, extra in (("1:1", ["rate", f"{k}kbit"]),
-                           ("1:10", ["rate", "20kbit", "prio", "0"]),
                            ("1:20", ["rate", "8kbit", "prio", "1"])):
             ns(self.r, "tc", "class", "change", "dev", self.dev, "classid", cls,
                "htb", *extra, "ceil", f"{k}kbit", "quantum", "1514")

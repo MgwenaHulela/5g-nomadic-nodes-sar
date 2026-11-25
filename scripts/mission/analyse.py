@@ -28,8 +28,16 @@ SETTINGS = {
     "strict": dict(c2_deliv=99.9, c2_col="c2_dl_p99_ms", c2_ms=50, aoi=500, sens=99),
     "loose": dict(c2_deliv=99.0, c2_col="c2_dl_p95_ms", c2_ms=100, aoi=2000, sens=90),
 }
+# Sensitivity analysis, added 15 Nov before any v2 baseline/AI result was
+# read: "on-time video" = default thresholds plus the second's mean video
+# latency <= 1 s (frames that arrive late are useless to a remote operator).
+# A latency-based approximation: the collector logs per-second mean latency,
+# not per-frame arrival times. Reported beside the main result; the decision
+# rule stays on the default setting.
+SETTINGS["ontime"] = dict(SETTINGS["default"], vid_lat_ms=1000)
 VID_MBPS, VID_FRAMES = 0.48, 95.0
-VERSION = os.environ.get("ANALYSE_VERSION", "v2")   # run-set version; pre-fix runs are never pooled
+MIN_DURATION_S = float(os.environ.get("ANALYSE_MIN_DURATION_S", "1200"))   # planned run length
+VERSION = os.environ.get("ANALYSE_VERSION", "v3")   # run-set version; pre-fix runs are never pooled
 rng = np.random.default_rng(0)
 
 
@@ -40,7 +48,8 @@ def ready_matrix(d, s):
         out[r] = ((n("c2_dl_deliv_pct") >= s["c2_deliv"]) & (n(s["c2_col"]) <= s["c2_ms"])
                   & (n("telem_aoi_ms") <= s["aoi"]) & (n("lidar_deliv_pct") >= s["sens"])
                   & (n("thermal_deliv_pct") >= s["sens"]) & (n("vid_mbps") >= VID_MBPS)
-                  & (n("vid_frames_pct") >= VID_FRAMES)).fillna(False).values
+                  & (n("vid_frames_pct") >= VID_FRAMES)
+                  & ((n("vid_latency_ms") <= s["vid_lat_ms"]) if "vid_lat_ms" in s else True)).fillna(False).values
     return pd.DataFrame(out)
 
 
@@ -85,15 +94,30 @@ def boot_ci(diffs, B=10000):
     return tuple(np.percentile(m, [2.5, 97.5]))
 
 
+
+def excluded_runs():
+    """Run IDs listed in scripts/mission/excluded_runs.txt (bad runs, logs kept)."""
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "excluded_runs.txt")
+    try:
+        return {l.strip() for l in open(p) if l.strip() and not l.startswith("#")}
+    except OSError:
+        return set()
+
+
 def main():
     rows = []
+    excl = excluded_runs()
     for d in sys.argv[1:] or ["logs/stacks/s1", "logs/stacks/s2"]:
         for js in glob.glob(f"{d}/mission_g3_*.json"):
             meta = json.load(open(js))
-            if f"_{VERSION}_" not in meta["run_id"]:
+            if f"_{VERSION}_" not in meta["run_id"] or meta["run_id"] in excl:
                 continue
+            if meta.get("duration_s", 0) < MIN_DURATION_S:
+                continue                      # 5-min smoke runs are not part of the evaluation
             csvp = js[:-5] + ".csv"
             try:
+                if sum(1 for _ in open(csvp)) - 1 < 0.9 * meta["duration_s"]:
+                    continue                  # unfinished (still running) or short run
                 m = run_metrics(csvp, meta)
             except (OSError, ValueError, KeyError):
                 continue
@@ -108,7 +132,10 @@ def main():
     for setting in SETTINGS:
         print(f"## {setting} thresholds: all-4 ready %, mean over seeds (n)\n")
         piv = df.pivot_table(index="cond", columns="policy", values=f"{setting}_all4", aggfunc=["mean", "count"])
-        print(piv.round(1).to_markdown() if hasattr(piv, "to_markdown") else piv.round(1).to_string(), "\n")
+        try:
+            print(piv.round(1).to_markdown(), "\n")
+        except ImportError:                   # tabulate not installed
+            print(piv.round(1).to_string(), "\n")
     print("## Decision rule (default thresholds): AI vs baseline, paired by seed\n")
     print("| condition | contrast | per-seed differences (pp) | mean | 95 % CI over seeds | verdict |")
     print("| --- | --- | --- | --- | --- | --- |")
@@ -126,6 +153,19 @@ def main():
                 if len(seeds) >= 2 else "too few seeds"
             print(f"| {cond} | {label} | {', '.join(f'{x:+.1f}' for x in diffs)} | {np.mean(diffs):+.1f} | "
                   f"[{lo:+.1f}, {hi:+.1f}] | {verdict} (n={len(seeds)}) |")
+    print("\n## Sensitivity: on-time video (mean video latency <= 1 s), AI vs B1\n")
+    print("| condition | per-seed differences (pp) | mean | 95 % CI over seeds |")
+    print("| --- | --- | --- | --- |")
+    for cond in sorted(df.cond.unique()):
+        sub = df[df.cond == cond]
+        a = sub[sub.policy == "ai"].set_index("seed")["ontime_all4"]
+        b = sub[sub.policy == "centroid"].set_index("seed")["ontime_all4"]
+        seeds = sorted(set(a.index) & set(b.index))
+        if not seeds:
+            continue
+        diffs = [a[x] - b[x] for x in seeds]
+        lo, hi = boot_ci(diffs)
+        print(f"| {cond} | {', '.join(f'{x:+.1f}' for x in diffs)} | {np.mean(diffs):+.1f} | [{lo:+.1f}, {hi:+.1f}] |")
     print("\nPer-condition verdicts are exploratory; no pooled claim (design doc).")
 
 
