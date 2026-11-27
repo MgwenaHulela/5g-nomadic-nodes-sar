@@ -44,11 +44,18 @@ METRICS = [("duty_all_pct", "R_all duty (%)", 1), ("crit_all_pct", "R_all critic
            ("f1_pkts_dropped", "F1 packets dropped", -1), ("flown_m", "distance flown (m)", -1),
            ("ctrl_compute_ms_p95", "controller p95 (ms)", -1), ("ctrl_guard_trips", "guard trips", -1)]
 B, RNG_SEED = 10_000, 20261123
+# Below MIN_PAIRS seeds a bootstrap CI is just the spread of a few numbers
+# (with 2 pairs of the same sign it never covers 0): report it as "too few".
+MIN_PAIRS = 5
 
 
 def verdicts():
     v = {}
     for f in glob.glob(str(Path.home() / "sar_queue/journal/*/*.job")):
+        # failed_requeued/ keeps the original job file of a run that failed at
+        # bring-up and was re-queued (26 Nov); its STACK_FAILED verdict is stale
+        if Path(f).parent.name == "failed_requeued":
+            continue
         kv = dict(ln.split("=", 1) for ln in Path(f).read_text().splitlines() if "=" in ln)
         if "RUN_ID" in kv:
             # VERDICT_REVIEW (24 Nov): a manual re-check that overrides an automatic
@@ -124,7 +131,7 @@ def main():
                     continue
                 d = (A.loc[seeds, m] - Bb.loc[seeds, m]).astype(float).dropna().values
                 lo, hi = boot(d)
-                est = bool(len(d) >= 2 and (lo > 0 or hi < 0))
+                est = bool(len(d) >= MIN_PAIRS and (lo > 0 or hi < 0))
                 crow.append({"cond": cond, "contrast": f"{ARMS[a_]} - {ARMS[b_]}", "kind": kind, "metric": lab,
                              "n_pairs": len(d), "mean_diff": d.mean() if len(d) else np.nan,
                              "ci_lo": lo, "ci_hi": hi, "established": est,
@@ -135,7 +142,7 @@ def main():
         lines.append(f"== {cond} ==")
         for _, r in C[C.cond == cond].iterrows():
             lines.append(f"  {r.contrast:<24} {r.metric:<28} n={r.n_pairs:<2} {r.mean_diff:+9.2f} "
-                         f"[{r.ci_lo:+.2f}, {r.ci_hi:+.2f}] {'ESTABLISHED, favours ' + r.favours if r.established else 'not established'}")
+                         f"[{r.ci_lo:+.2f}, {r.ci_hi:+.2f}] {'ESTABLISHED, favours ' + r.favours if r.established else ('not established' if r.n_pairs >= MIN_PAIRS else f'too few pairs (<{MIN_PAIRS})')}")
         lines.append("")
     (out / "journal_report.txt").write_text("\n".join(lines))
     print("\n".join(lines[:40]))
