@@ -37,3 +37,5 @@
 - B2 - B0 in hilly: -18.0 pp [-39.5, 0.8] (not established); B1 - B0: -18.8 [-39.6, -0.4] (established).
 - New: Table VII (\BzeroRows), Sec. "Does moving the cell help?", B0 in readiness.pdf and rubble.pdf (violet, slot 7), abstract/method/campaign table/conclusion updated to 540 missions.
 - Paper is now 12 pages (was 11). Backups of the pre-B0 state: paper/journal/results.bak_20261202_preB0, paper/journal/tnsm_v3.bak_20261202_preB0, scripts/mission/.*.bak_20261202_preB0.
+
+- 7 Dec 2026: a comment line in scripts/midhaul_shaper.py (a frozen file) was edited after the campaign; behaviour is unchanged, but its SHA-256 no longer matches FREEZE.json. The frozen version is in git commit efa87d1.
