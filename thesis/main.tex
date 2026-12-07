@@ -1,0 +1,65 @@
+% MSc dissertation, Innocent Makhubela, University of Cape Town.
+% Draft 3, 27 Nov 2026: nomadic node first, AI as the optimisation add-on (user, 27 Nov);
+% Part I simulation (now), Part II hardware (2027, chapters kept as empty outlines).
+% Generic report layout until the UCT/department template is confirmed.
+% Build: cd thesis && pdflatex main && bibtex main && pdflatex main && pdflatex main
+% Rules (as for the papers): every number comes from a report or analysis file in the repo;
+% gaps are \todo{...}; unchecked references are \verify.
+\documentclass[12pt,a4paper,oneside]{report}
+\usepackage[margin=25mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{setspace}\onehalfspacing
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cite}
+\graphicspath{{figs/}}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\verify}{\textcolor{red}{[VERIFY]}}
+
+\title{AI-Assisted 5G Nomadic Nodes for Multi-Robot Communications\\[1ex]\large Simulation-to-Hardware Validation Framework\\for Search and Rescue Operations\\[1ex]\normalsize\todo{Registered title ends ``Using Licensed 5G NR and NR-U; keep or drop while NR-U is deferred}}
+\author{Innocent Nhlanhla Makhubela\\[1ex]
+Supervisor: Prof.\ Joyce Mwangama\\[1ex]
+Department of Electrical Engineering, University of Cape Town}
+\date{\todo{Submission date}}
+
+\begin{document}
+\maketitle
+\pagenumbering{roman}
+\chapter*{Abstract}
+\todo{Write last, once the results chapters are final.}
+\tableofcontents
+\listoffigures
+\listoftables
+\clearpage
+\pagenumbering{arabic}
+
+\input{chapters/ch1_introduction}
+\input{chapters/ch2_background}
+
+\part{Simulation}
+\input{chapters/ch3_testbed}
+\input{chapters/ch4_channel}
+\input{chapters/ch5_methodology}
+\input{chapters/ch6_results_nomadic}
+\input{chapters/ch7_ai_design}
+\input{chapters/ch8_results_ai}
+\input{chapters/ch9a_slicing}
+\input{chapters/ch9b_nru}
+\input{chapters/ch9_discussion}
+
+\part{Hardware Validation}
+\input{chapters/ch10_hw_node}
+\input{chapters/ch11_hw_validation}
+\input{chapters/ch12_sim_vs_hw}
+
+\part*{}\addcontentsline{toc}{part}{Closing}
+\input{chapters/ch13_conclusion}
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+\end{document}

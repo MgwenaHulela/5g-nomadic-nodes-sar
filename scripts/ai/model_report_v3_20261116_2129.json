@@ -1,0 +1,36 @@
+{
+ "n": 185600,
+ "pos_rate": 0.6631303879310345,
+ "features": [
+  "d2_cur",
+  "d3_cur",
+  "elev_cur",
+  "d2_cand",
+  "d3_cand",
+  "elev_cand",
+  "d3_ratio_db",
+  "delev",
+  "move_m",
+  "cand_h_above_robot",
+  "ul_snr_db",
+  "ul_bler",
+  "ul_mcs",
+  "cqi",
+  "ph_db",
+  "ul_retx",
+  "c2_deliv",
+  "c2_p95",
+  "c2_dl_p95",
+  "aoi_ms",
+  "vid_mbps",
+  "ready_now"
+ ],
+ "lot": {
+  "sar_g3_forest": 0.926,
+  "sar_g3_hilly": 0.837,
+  "sar_g3_rural": 0.603,
+  "sar_g3_urban": 0.887,
+  "sar_g3_urban_dmg": 0.943
+ },
+ "worst_lot_auc": 0.603
+}

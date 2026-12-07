@@ -11,6 +11,7 @@ reports per condition and arm, then paired contrasts over the 10 seeds:
   E3  (damaged10/20) AI-Full - B2, B2 - B1, AI-Full - B1
   E4  Oracle - AI-Full, Oracle - B2
   E5  antenna 0.15 m and 1.0 m vs 0.3 m (E1 runs, same seeds), B2 and AI-Full
+  A3  (2 Dec, amendment) B0 hover on the same seeds: AI-Full - B0, B2 - B0, B1 - B0
 Paired bootstrap of the mean difference over seeds (10 000 resamples, fixed
 RNG per contrast); a 95 % CI that includes 0 = not established.
 
@@ -27,7 +28,7 @@ import numpy as np
 import pandas as pd
 
 REPO = Path(__file__).resolve().parents[2]
-ARMS = {"centroid": "B1", "centroid_mh": "B2", "ai_offline": "AI-Offline", "ai": "AI-Full",
+ARMS = {"hover": "B0", "centroid": "B1", "centroid_mh": "B2", "ai_offline": "AI-Offline", "ai": "AI-Full",
         "ai_lowo": "AI-LOWO", "oracle": "Oracle",
         "centroid_mh_ant015": "B2 ant 0.15 m", "centroid_mh_ant100": "B2 ant 1.0 m",
         "ai_ant015": "AI-Full ant 0.15 m", "ai_ant100": "AI-Full ant 1.0 m"}
@@ -35,7 +36,8 @@ CONTRASTS = [("ai", "centroid_mh", "E1 primary"), ("ai", "centroid", "E1"), ("ce
              ("ai", "ai_offline", "E1"), ("ai_lowo", "ai", "E2"), ("ai_lowo", "centroid_mh", "E2"),
              ("oracle", "ai", "E4"), ("oracle", "centroid_mh", "E4"),
              ("centroid_mh_ant015", "centroid_mh", "E5"), ("centroid_mh_ant100", "centroid_mh", "E5"),
-             ("ai_ant015", "ai", "E5"), ("ai_ant100", "ai", "E5")]
+             ("ai_ant015", "ai", "E5"), ("ai_ant100", "ai", "E5"),
+             ("ai", "hover", "A3"), ("centroid_mh", "hover", "A3"), ("centroid", "hover", "A3")]
 # E3 uses the E1 contrasts on the damaged10/20 conditions (no AI-Offline arm there)
 METRICS = [("duty_all_pct", "R_all duty (%)", 1), ("crit_all_pct", "R_all critical (%)", 1),
            ("duty_worst_robot_pct", "worst robot duty (%)", 1), ("crit_worst_robot_pct", "worst robot critical (%)", 1),
@@ -51,7 +53,9 @@ MIN_PAIRS = 5
 
 def verdicts():
     v = {}
-    for f in glob.glob(str(Path.home() / "sar_queue/journal/*/*.job")):
+    # journal_b0 (2 Dec): amendment A3, B0 hover runs on the same frozen stack
+    for f in glob.glob(str(Path.home() / "sar_queue/journal/*/*.job")) + \
+            glob.glob(str(Path.home() / "sar_queue/journal_b0/*/*.job")):
         # failed_requeued/ keeps the original job file of a run that failed at
         # bring-up and was re-queued (26 Nov); its STACK_FAILED verdict is stale
         if Path(f).parent.name == "failed_requeued":
@@ -82,7 +86,8 @@ def load(pattern):
         cond = rid.split("_")[1]
         arm = rid[len(f"g3_{cond}_"):rid.index("_j1_")]          # policy + variant tag, e.g. ai_ant015
         row = {"run_id": rid, "cond": cond, "pol": arm, "seed": s["seed"],
-               "verdict": ver.get(rid, "?"), "excluded": rid in exc, "seconds": s.get("seconds")}
+               "verdict": ver.get(rid, "?"), "excluded": rid in exc, "seconds": s.get("seconds"),
+               "uav_crash": uav_crashed(Path(f).parent / "g3runs" / rid / "mission.log")}
         for k, v in s.items():
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 row[k] = v
@@ -92,6 +97,17 @@ def load(pattern):
             row[f"ctrl_{k}"] = v
         rows.append(row)
     return pd.DataFrame(rows).drop_duplicates("run_id", keep="last")
+
+
+def uav_crashed(log):
+    """True if the UAV control thread died (29 Nov): the run goes on with the
+    robots and radio up, so the job verdict is OK, but the UAV is never commanded
+    again (all 56 first E4 oracle runs: helper protocol crash; PX4 start failures)."""
+    try:
+        t = log.read_text(errors="replace")
+    except OSError:
+        return False
+    return "Exception in thread" in t and "(uav_loop)" in t
 
 
 def boot(d):
@@ -114,8 +130,9 @@ def main():
     if df.empty:
         raise SystemExit(f"no journal summaries under {a.logs}")
     df.to_csv(out / "journal_per_run.csv", index=False)
-    ok = df[((df.verdict == "OK") | a.assume_ok) & ~df.excluded]
-    lines = [f"journal campaign: {len(df)} summaries, {len(ok)} valid (verdict OK, not excluded)", ""]
+    ok = df[((df.verdict == "OK") | a.assume_ok) & ~df.excluded & ~df.uav_crash]
+    lines = [f"journal campaign: {len(df)} summaries, {len(ok)} valid (verdict OK, not excluded, UAV loop alive)",
+             f"dropped for a dead UAV control thread: {sorted(df[df.uav_crash].run_id)}", ""]
     cnt = ok.groupby(["cond", "pol"]).size().unstack(fill_value=0)
     lines += ["valid runs per condition and arm:", cnt.rename(columns=ARMS).to_string(), ""]
     arms = ok.groupby(["cond", "pol"])[[m for m, _, _ in METRICS if m in ok]].agg(["mean", "std"])

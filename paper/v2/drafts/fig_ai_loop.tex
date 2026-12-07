@@ -1,0 +1,42 @@
+% AI in the control loop, as implemented in scripts/ai/ai_policy.py and
+% scripts/mission/mission_runner.py (16 Nov 2026). Build: pdflatex fig_ai_loop.tex
+\documentclass[tikz,border=2pt]{standalone}
+\usepackage{times}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\begin{document}
+\begin{tikzpicture}[font=\scriptsize, node distance=3mm,
+  box/.style={draw, rounded corners=1.5pt, align=left, text width=50mm, inner sep=2.3pt},
+  key/.style={box, fill=black!8},
+  sys/.style={draw, rounded corners=1.5pt, align=center, text width=24mm, inner sep=2.3pt},
+  zone/.style={draw, dashed, rounded corners=3pt, inner sep=2.5pt},
+  ar/.style={-{Stealth[length=1.4mm]}, semithick}]
+% decision steps (ground station), top to bottom
+\node[box] (in) {\textbf{Inputs} (every 15\,s): GPS of the UAV and robots; each robot's
+  latest measured KPIs; the measured midhaul SNR.};
+\node[box, below=of in] (cand) {\textbf{Candidates}: a $7{\times}7$ grid, $\pm$90\,m around the
+  robots' centroid in 30\,m steps, at 30, 45, 60 and 80\,m above ground; plus ``stay''.};
+\node[key, below=of cand] (prior) {\textbf{Offline model} (trained offline on exploration flights): $P_{i}(c)$ =
+  probability that robot $i$ is ready 20\,s after the UAV moves to $c$.\\
+  Prior$(c)$ = mean$_i P_i(c)$ + 0.5\,min$_i P_i(c)$ (the weakest robot counts twice).};
+\node[key, below=of prior] (gp) {\textbf{Online correction}: a Gaussian process over the offset
+  from the centroid and the height learns, during the mission, how far the prior was wrong at
+  past choices (observed minus predicted team readiness); adds its mean and 0.15$\times$ its
+  standard deviation (explore where unsure).};
+\node[box, below=of gp] (con) {\textbf{Constraints and choice}: drop candidates whose midhaul SNR,
+  predicted from the measured SNR by the free-space change, is below 18\,dB ($\gamma_{\min}$); subtract a movement
+  cost; move only if the best score beats ``stay'' by $\geq$0.03.};
+\draw[ar] (in) -- (cand); \draw[ar] (cand) -- (prior); \draw[ar] (prior) -- (gp); \draw[ar] (gp) -- (con);
+\begin{scope}[on background layer]
+\node[zone, fit=(in)(con), label={[font=\scriptsize]above:\textbf{Placement AI} (ground station)}] (ai) {};
+\end{scope}
+% plant on the right
+\node[sys, right=9mm of cand] (px4) {PX4 on the UAV\\(offboard mode)\\[-1pt]{\tiny waypoint via MAVLink}};
+\node[sys, below=6mm of px4] (uav) {UAV moves;\\DU follows};
+\node[sys, below=6mm of uav] (net) {5G links to the\\robots change};
+\node[sys, below=6mm of net] (kpi) {Measured KPIs\\(DU MAC, C2, AoI,\\video) and midhaul SNR};
+\draw[ar] (con.east) -- ++(3mm,0) |- (px4.west);
+\node[font=\tiny, align=left, anchor=north west] at ($(px4.south west)+(-1mm,-0.3mm)$) {};
+\draw[ar] (px4) -- (uav); \draw[ar] (uav) -- (net); \draw[ar] (net) -- (kpi);
+\draw[ar] (kpi.east) -- ++(2.5mm,0) |- node[pos=0.25, right, font=\tiny, align=left]{next\\decision} ($(in.east)+(0,0)$);
+\end{tikzpicture}
+\end{document}

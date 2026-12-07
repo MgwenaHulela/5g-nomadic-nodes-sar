@@ -1,0 +1,194 @@
+\documentclass[conference]{IEEEtran}
+% Standalone AI report, 17 Nov 2026. Numbers: paper/v2/figs/ai_results_numbers.txt
+% (make_ai_results.py), figures: make_ai_report_figs.py, model: scripts/ai/model_eval_*.json
+\usepackage{booktabs,graphicx,amsmath,xcolor}
+\graphicspath{{../../figs/}}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\begin{document}
+\title{Terrain-Blind AI Placement of a UAV-Mounted 5G Cell:\\Method and Five-Seed Results}
+\author{\IEEEauthorblockN{Campaign report, 17 November 2026}}
+\maketitle
+
+\begin{abstract}
+A LightGBM readiness predictor, trained offline on 40 exploration missions,
+and an online Gaussian-process correction choose where a UAV carrying the
+5G distributed unit hovers over a team of four search-and-rescue robots.
+Against following the robots' centroid (B1), the AI raises the share of time
+all four robots are duty-ready by $+21.0$\,pp in urban terrain, $+19.3$\,pp in
+forest and $+14.5$\,pp in hilly terrain (95\% paired-bootstrap CIs exclude
+zero, five paired seeds); against hovering (B0) by $+27.9$, $+35.1$ and
+$+13.9$\,pp in urban, forest and 0\,dB rubble. It is never significantly
+worse than either baseline, matches the oracle reference in urban terrain,
+and never lost the midhaul, while B1 lost it once. The pretrained predictor
+carries the gain; the online correction alone does not.
+\end{abstract}
+
+\section{Verdict}
+\begin{table}[h]
+\centering
+\caption{Verdicts at default thresholds (five paired seeds). ``Higher'': the
+95\% CI of the paired difference excludes zero; ``n.e.'': not established.}
+\label{tab:verdict}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Condition & AI vs B1 (primary) & AI vs B0 \\
+\midrule
+Rural & n.e.\ ($+10.4$) & n.e.\ ($+3.1$) \\
+Hilly & \textbf{higher} ($+14.5$) & n.e.\ ($-0.4$) \\
+Urban & \textbf{higher} ($+21.0$) & \textbf{higher} ($+27.9$) \\
+Forest & \textbf{higher} ($+19.3$) & \textbf{higher} ($+35.1$) \\
+Rubble 0 dB & n.e.\ ($+5.9$) & \textbf{higher} ($+13.9$) \\
+Rubble 30 dB & n.e.\ ($+1.2$) & higher, negligible ($+1.7$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Method}
+\input{../ai_model_details.tex}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_ai_model.pdf}
+\caption{Readiness prediction 20\,s ahead on a terrain left out of training:
+AUC and Brier score of the model against persistence (a robot ready now is
+ready in 20\,s); bar marks: AUC among robots that are ready now.}
+\label{fig:model}
+\end{figure}
+
+\section{Campaign}
+166 valid missions of 1200\,s (first 20\,s warm-up dropped): 30 each for B0
+(hover at 40\,m over the launch point), B1 (centroid following at 40\,m) and
+the AI, five paired seeds in each of six conditions; 18 oracle missions
+(three seeds); 18 ablation missions; and 40 exploration missions used only
+for training. Seeds are paired across arms: the robots follow identical
+paths. Fifteen missions were excluded and repeated with the same seed (seven
+with a superseded wall model, one host out-of-memory fault, two AI start-up
+faults, four AI missions flown before the midhaul guard existed, one guard
+fault). Logged and recomputed readiness agree within 0.08\,pp on all 166.
+
+\section{Results}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig1_rall_by_condition.pdf}
+\caption{$R_{all}$ per condition and arm. Bars: mean over seeds (five for
+B0, B1, AI; three for the oracle); markers: individual seeds.}
+\label{fig:rall}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\caption{$R_{all}$ (\%, mean), paired differences of the AI against B1 and B0
+(pp, 95\% paired-bootstrap CI; $^{*}$ excludes zero), and $G_{\mathrm{AI}}$,
+the share of the oracle's gain over B0 that the AI captures (where the oracle
+exceeds B0 by more than 5\,pp).}
+\label{tab:ai}
+\input{../../figs/tab_ai.tex}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_ai_paired.pdf}
+\caption{Paired differences per seed (open circles) and mean with 95\%
+bootstrap CI (diamonds; red: CI excludes zero).}
+\label{fig:paired}
+\end{figure*}
+
+\emph{Against B1 (primary).} The AI is higher in urban terrain ($+21.0$\,pp,
+CI $[10.0, 31.8]$), forest ($+19.3$, $[12.0, 25.2]$) and hilly terrain
+($+14.5$, $[1.8, 29.5]$). In urban terrain and forest it wins every seed; in
+hilly terrain seeds 1--3 differ by only $+1.0$ to $+2.5$\,pp and the gain
+comes from seeds 4 and 5 ($+39.2$, $+27.4$), in which B1 failed: in seed 4 it
+followed the team behind a ridge and lost the midhaul for 754\,s, cutting
+every robot off. Rural, 0\,dB and 30\,dB rubble are not established.
+
+\emph{Against B0.} The AI is higher in urban terrain ($+27.9$, $[20.9,
+37.4]$), forest ($+35.1$, $[26.9, 43.8]$) and 0\,dB rubble ($+13.9$, $[3.8,
+22.0]$); 30\,dB rubble is established but negligible ($+1.7$, every arm below
+10\%). In rural and hilly terrain, where hovering already serves the team, the
+difference is not established; in hilly seed 2 the AI reached 50.0\% against
+95.2\% for B0.
+
+\emph{Weakest robot.} In forest the worst robot's readiness rises from 23.9\%
+(B0) and 37.0\% (B1) to 61.6\%, and the mean longest outage falls from 571
+and 340\,s to 239\,s; in urban terrain from 46.4\% and 50.2\% to 61.4\%, and
+from 352 and 344\,s to 166\,s.
+
+\emph{Oracle reference.} In urban terrain the AI (43.9\%) nearly matches the
+oracle (44.6\%; $G_{\mathrm{AI}}=0.97$, B1 0.24); in forest it captures 70\%
+of the oracle's gain (B1 32\%). In hilly terrain the oracle reaches 89.5\%,
+so better positions exist, but neither moving arm finds them
+($G_{\mathrm{AI}}=-0.03$). With 0\,dB rubble the oracle is below B0 ($-8.8$,
+$[-17.4, -2.1]$): predicted uplink attenuation does not capture readiness
+inside collapsed buildings, so the oracle is a reference, not a bound.
+
+\section{Ablation}
+\begin{table}[t]
+\centering
+\caption{Ablation, seeds 1--3: $R_{all}$ (\%) and paired differences to the
+full AI (pp, 95\% CI; $^{*}$ excludes zero).}
+\label{tab:ablation}
+\resizebox{\columnwidth}{!}{\input{../../figs/tab_ablation.tex}}
+\end{table}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_ai_ablation.pdf}
+\caption{Full AI, offline-only (frozen predictor, no GP) and online-only (GP
+without predictor), seeds 1--3.}
+\label{fig:ablation}
+\end{figure}
+Without the predictor, the online-only controller is lower than the full AI
+in urban terrain ($-20.7$\,pp, CI $[-40.0, -8.8]$) and 30\,dB rubble
+($-2.2$). The offline-only controller is not distinguishable from the full AI
+in hilly or urban terrain, slightly higher in 30\,dB rubble ($+1.8$, $[0.3,
+3.2]$), and flies less (urban 1253 against 2120\,m). The predictor carries
+the gain; the online correction added no established benefit here.
+
+\section{Cost and Midhaul}
+\begin{table}[t]
+\centering
+\caption{Cost per arm over all conditions: distance flown per mission, lowest
+midhaul SNR, missions and mean seconds per mission below
+$\gamma_{\min}=18$\,dB, and missions in which the midhaul was lost.}
+\label{tab:cost}
+\resizebox{\columnwidth}{!}{\input{../../figs/tab_cost5.tex}}
+\end{table}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_ai_cost.pdf}
+\caption{Readiness against distance flown, one point per mission.}
+\label{fig:cost}
+\end{figure*}
+The AI flies the most (1844\,m per mission against 922\,m for B1, 504\,m for
+the oracle and 68\,m of station-keeping for B0). Its midhaul fell below
+$\gamma_{\min}$ in 8 of 30 missions, for 12\,s per mission on average, and
+was never lost: the guard intervened 55 times in 7 missions, because the
+free-space midhaul estimate cannot see buildings. B1 fell below
+$\gamma_{\min}$ in 14 of 30 missions (115\,s per mission) and lost the
+midhaul once. A decision takes about 26\,ms (17\,ms predictor over 197
+candidates and four robots, 9\,ms GP; measured offline on the campaign host)
+against a 15\,s decision interval.
+
+\section{Sensitivity}
+\begin{table}[t]
+\centering
+\caption{Mean paired differences (pp) under the strict (S) and loose (L)
+thresholds; $^{*}$ CI excludes zero. Default values: Table~\ref{tab:ai}.}
+\label{tab:sens}
+\resizebox{\columnwidth}{!}{\input{../../figs/tab_sens5.tex}}
+\end{table}
+Under the loose and on-time-video settings every verdict is unchanged. Under
+strict thresholds two change: AI$-$B1 in hilly terrain is no longer
+established ($+12.2$, $[-1.6, 26.6]$) and AI$-$B0 in rural terrain becomes
+established ($+4.8$, $[2.9, 6.8]$). The forest gains shrink (AI$-$B0 from
+$+35.1$ to $+13.9$) but remain established.
+
+\section{Limitations}
+Five paired seeds per condition (three for oracle and ablation) give wide
+intervals; the hilly and rural results rest on one or two seeds. Verdicts are
+per condition and exploratory; no pooled claim is made. The predictor was
+trained on exploration missions in the same six worlds: prediction was tested
+on held-out terrains (Fig.~\ref{fig:model}), placement was not. All results
+come from emulation with a modelled channel.
+
+\end{document}

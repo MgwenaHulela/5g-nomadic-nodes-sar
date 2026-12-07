@@ -1,0 +1,113 @@
+% Paste-in blocks for the Overleaf copy (noms2027_paper_v2_clean, 16 Nov 18:12).
+% Numbers: paper/v2/figs/ai_results_numbers.txt. results.tex in this folder
+% replaces sections/results.tex entirely; upload figs/*.tex and
+% figs/fig1_rall_by_condition.pdf next to it.
+
+%% ---------------------------------------------------------------- abstract.tex
+%% replaces \todo{Main result per condition, ...}
+Over five paired seeds per condition, following the robots' centroid improves
+team readiness in forest, urban and lightly damaged urban terrain but can
+strand a robot, or lose the midhaul, in open terrain. A terrain-blind
+controller that combines an offline readiness predictor with online
+correction raises the share of time all four robots are ready over centroid
+following by 21, 19 and 15 percentage points in urban, forest and hilly
+terrain, and over hovering by 28, 35 and 14 points in urban, forest and
+damaged urban terrain, without being significantly worse than either
+baseline in any condition.
+
+%% -------------------------------------------------------------- experiment.tex
+%% (1) after "Figure~\ref{fig:ai-ablation} illustrates ..." replace the sentence
+%% "Ablation outcomes will be reported after the corresponding runs are complete." with:
+The two variants are flown in hilly terrain, urban terrain and $30$\,dB
+rubble with three paired seeds; Section~\ref{sec:results-ablation} reports
+the outcome.
+
+%% (2) replaces \todo{Report model hyperparameters, ...}:
+%%     paste paper/v2/drafts/ai_model_details.tex (sent separately)
+
+%% (3) the planned-campaign equation "6 x 4 x 5 = 120 runs" is no longer the
+%% campaign that was flown. Replace from "Each placement strategy is evaluated
+%% using five independent ..." up to "... of nominal mission execution." with:
+B0, B1 and the AI are each evaluated with five paired mission seeds per
+propagation condition, the oracle with three, and the two ablation variants
+with three seeds in three conditions. With $20$\,min per run this gives
+\begin{equation}
+3\times6\times5+6\times3+2\times3\times3=126~\mathrm{runs},
+\end{equation}
+or $42$\,h of mission execution, in addition to the $40$ exploration
+missions used to train the predictor.
+
+%% (4) replaces \todo{Report the final number of completed, excluded, and repeated runs ...}:
+The campaign produced $166$ valid missions: $30$ each for B0, B1 and the AI,
+$18$ for the oracle, $18$ for the ablation and $40$ for exploration. Fifteen
+missions were excluded and repeated: seven flown with the superseded
+collapsed-building wall model, one interrupted by a host out-of-memory fault,
+two in which the AI's model process failed at start-up, four AI missions
+flown before the midhaul guard was introduced, and one in which the guard
+returned the UAV to the failing position. Jobs whose network stack failed to
+come up were restarted before any mission data were recorded.
+
+%% (5) Section V-D, "Protocol and model revisions": append
+Two revisions concern the AI. After its first missions, a candidate that the
+free-space midhaul estimate judged feasible held the UAV for $15$\,min at a
+measured $10$\,dB midhaul behind buildings; we added the measured-midhaul
+guard of Section~\ref{sec:ai} and repeated the affected missions. Later, a
+lagging midhaul reading made the guard store the failing position itself as
+its return point in one ablation mission; the guard now returns to the most
+recent good position more than $5$\,m away, which changes its behaviour only
+in that case, and the mission was repeated. As fixed before the campaign,
+AI versus B1 is the primary contrast and AI versus B0 the secondary.
+
+%% ---------------------------------------------------------------- platform.tex
+%% replaces \todo{Insert the final run-validation counts and confirm ...}:
+Every mission is checked automatically on completion: the mission process
+must exit normally, at least $90\%$ of the planned seconds must be logged,
+and the channel bridge must have applied attenuation updates throughout.
+The UE namespaces and tunnel interfaces are verified at bring-up, before any
+mission starts; PX4 telemetry and midhaul SNR are logged every second; and
+duty-readiness recomputed from the application measurements agrees with the
+logged value within $0.08$\,pp on all $166$ valid missions.
+
+%% -------------------------------------------------------------- discussion.tex
+%% (1) replace the paragraph "\textit{Terrain-dependent placement trade-offs.} ..."
+%% (it describes the preliminary 3-seed baselines) with:
+\textit{Terrain-dependent placement trade-offs.} Moving the UAV with the team
+helps where obstruction limits the link and harms where the terrain is open.
+Centroid following raises readiness in forest, urban and lightly damaged
+urban terrain, but three of its ten missions in hilly and rural terrain lost
+a large share of readiness: twice a robot was stranded for about ten minutes,
+and once the UAV lost the midhaul behind a ridge and cut every robot off.
+Proximity to the team is therefore not a safe proxy for service; a placement
+policy must weigh the weakest robot and the midhaul.
+
+%% (2) replaces \todo{After completion of the AI campaign, discuss ...}:
+The learned controller turns this into measurable gains where placement
+matters: it improves on centroid following in urban, forest and hilly
+terrain and on hovering in urban, forest and damaged urban terrain, nearly
+matches the oracle reference in urban terrain, and lifts the weakest robot
+most. It does not, however, find the better positions that the oracle shows
+exist in hilly terrain, and in one hilly mission it fell well below hovering.
+Three cautions apply. First, the gain comes from the pretrained predictor:
+the online correction alone performs worse, and adding it did not produce an
+established benefit. Second, the predictor's skill on a terrain held out of
+training rests mostly on the robots' own measurements; geometry carries about
+$10\%$ of its split gain, and among robots that are ready now its AUC is only
+$0.55$--$0.80$. Third, the controller flies about twice as far as centroid
+following and relies on a measured-midhaul guard, because its free-space
+midhaul estimate cannot see buildings. Placement in a world absent from the
+training data was not evaluated.
+
+%% ---------------------------------------------------------------- conclusion.tex
+%% NOTE: your conclusion.tex and discussion.tex start with a literal ```latex
+%% line (and conclusion ends with ```); delete those lines or LaTeX prints them.
+%% replaces \todo{Insert two or three sentences summarising ...}:
+Over five paired seeds in six propagation conditions, following the robots'
+centroid improved full-team readiness where obstruction dominates but
+stranded robots, and once the midhaul, in open terrain. A terrain-blind
+controller combining an offline readiness predictor with online correction
+improved readiness over centroid following in urban, forest and hilly
+terrain and over hovering in urban, forest and damaged urban terrain, by up
+to $35$ percentage points, while flying about twice as far as centroid
+following and never losing the midhaul. Its gains come from the pretrained
+predictor, and it does not yet reach the propagation-informed reference in
+hilly terrain.

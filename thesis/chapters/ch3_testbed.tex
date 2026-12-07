@@ -1,0 +1,230 @@
+%% Chapter 3. Draft 1, 27 Nov 2026.
+%% Sources: paper/v2/conf_noms2027/main.tex Sec. III-IV (checked against the code 18 Nov),
+%% docs/PARALLEL_STACKS.md (14 Nov), docs/MIDHAUL_GROUND_CU.md (14 Nov),
+%% docs/SYSTEM_ARCHITECTURE.md (July; only for the namespace rationale, its numbers are outdated),
+%% scripts/adaptive_uplink_cap.py, oai_patches/rlc_drb_tx_cap.patch, scripts/stack_ns/.
+\chapter{The Emulation Platform}\label{ch:testbed}
+
+This chapter describes the platform on which every experiment in Part~I was
+run. Its purpose is to judge a placement decision for a nomadic node by the
+service that a team of robots actually receives, so it runs the real 5G
+protocol stack and emulates only what cannot be brought into a laboratory:
+the radio channel, the terrain and the flight of the UAV. The channel models
+themselves are the subject of Chapter~\ref{ch:channel}; the metrics and the
+experimental method are in Chapter~\ref{ch:method}.
+
+\section{Requirements}\label{sec:tb-req}
+The platform was built to meet six requirements, each derived from the
+problem statement in Section~\ref{sec:intro-problem}.
+\begin{enumerate}
+\item \textbf{Real protocol stack.} Scheduling, retransmissions, queueing,
+loss of synchronisation and re-attachment decide how long an outage lasts.
+They must run, not be approximated.
+\item \textbf{A split RAN.} The gNB must be split into a CU and a DU with the
+F1 interface between them, so that the midhaul is a real link that can fail.
+\item \textbf{Flight and terrain in the loop.} The UAV must be flown by a real
+autopilot through a three-dimensional world, and the radio channel must follow
+the positions of the UAV and the robots in that world.
+\item \textbf{Realistic robot traffic.} Each robot must carry the concurrent
+command, telemetry, sensor and video traffic of a SAR platform, measured end to
+end.
+\item \textbf{Repeatability.} The same mission must be repeatable with the same
+robot paths and random seeds for every placement policy.
+\item \textbf{Scale.} Hundreds of 20-minute missions must be run in weeks, not
+months, without manual intervention.
+\end{enumerate}
+
+\section{Architecture Overview}\label{sec:tb-overview}
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\textwidth]{fig_system}
+\caption{System architecture. The DU flies on the UAV; the CU, the 5G core and
+mission control stay at a ground station behind a midhaul radio that also
+carries the UAV's MAVLink. All robot traffic crosses an access link and the
+midhaul.}\label{fig:tb-system}
+\end{figure}
+
+Figure~\ref{fig:tb-system} shows the system. A team of $N=4$ ground robots is
+served by one 5G NR cell whose radio flies on a multirotor UAV. The gNB is
+split at the F1 interface: the DU and radio are on the UAV, while the CU and
+the 5G core form a portable ground station. F1 control and user traffic and
+the UAV's MAVLink telemetry cross a point-to-point midhaul radio. Each robot
+runs a 5G user equipment (UE) with one PDU session. The robots follow their
+mission and do not adapt to the network; the UAV's position is the only
+network control variable.
+
+Three loops couple the parts:
+\begin{itemize}
+\item \emph{the radio loop}: a channel bridge reads every pose from the
+simulated world, computes the access and midhaul links, and applies them to
+the emulated radio and the midhaul, every 0.5\,s;
+\item \emph{the flight loop}: a placement controller at the ground station
+chooses where the UAV should be, and PX4 flies it there through the simulated
+wind;
+\item \emph{the traffic loop}: each robot sends and receives its service
+traffic through the 5G stack, and the results are measured at both ends.
+\end{itemize}
+
+\section{The 5G Stack: OpenAirInterface and Open5GS}\label{sec:tb-stack}
+The gNB is OpenAirInterface (OAI)~\cite{nikaein2014oai}, run as a CU and a DU
+joined by F1, and the core is Open5GS~2.8.0~\cite{open5gs}. Four OAI UEs
+connect through the OAI radio-frequency simulator (RFsim), which carries
+time-domain IQ samples between the gNB and UE processes. The physical layer,
+scheduling, HARQ, RLC and PDCP therefore all execute as they would with a
+radio; only the propagation between the antennas is emulated.
+\todo{Record the OAI commit actually built (the tree's HEAD is 42bf80e; my
+notes name 09c9bb998f).}
+
+The cell uses band n78 at 3319.68\,MHz with 30\,kHz subcarrier spacing,
+106 physical resource blocks (PRBs), a 5\,ms TDD pattern of five downlink and
+four uplink slots, and one antenna at each end.
+
+\emph{Robot namespaces.} The gNB, the UEs, the core and the measurement tools
+all run on one host. If the UE tunnel interfaces stayed in the host's network
+namespace, the UE addresses would be local addresses of the host, and Linux
+would deliver traffic between the ground station and a robot over the
+loopback interface, never touching the radio. Each UE's tunnel interface is
+therefore moved into its own Linux network namespace, one per robot. Traffic
+between the ground station and a robot then has to take the real path,
+through the core's user plane, the CU, the midhaul, the DU and the emulated
+air interface, in both directions.
+
+\emph{Modification to OAI.} OAI implements no PDCP discard timer and lets each
+bearer's RLC transmit buffer grow to several megabytes. After a fade, the
+emulated UE then sent data that was minutes old, for minutes, while new C2 and
+telemetry waited behind it. A fielded modem bounds this buffer; a small patch
+to OAI's RLC caps the data-bearer transmit buffer of the emulated UEs at
+300\,kB, about one second of traffic. \todo{Cite the patch file and the
+measurement that motivated it (docs/CONGESTION\_TEST\_REPORT.md).}
+
+\section{The CU/DU Split: Why the gNB Is Split}\label{sec:tb-split}
+A UAV can lift a limited payload and carries a limited battery. Splitting the
+gNB at the F1 interface, as standardised by 3GPP \todo{cite TS 38.401}, keeps
+the computationally heavier upper layers (RRC, SDAP and PDCP in the CU) on the
+ground, and flies only the lower layers and the radio (RLC, MAC and PHY in the
+DU). The split also matches how a rescue team would deploy the system: the CU
+and core travel in a portable kit with the command post, and only a small DU
+needs to fly. The same split runs on embedded hardware in Part~II.
+
+The split has a cost. The F1 link now carries every robot's traffic, so the
+UAV has two links to keep: the access links to the robots and the midhaul to
+the ground station. This is the joint access--midhaul positioning problem of
+this dissertation.
+
+\section{What Flies and What Stays on the Ground}\label{sec:tb-where}
+\begin{itemize}
+\item \textbf{On the UAV:} the OAI DU and the radio. The emulated access links
+radiate from the UAV's position in the world.
+\item \textbf{At the ground station:} the OAI CU, the Open5GS core, mission
+control and the placement controller, in a portable kit modelled in the world
+as a case with a battery, a satellite backhaul terminal and a 3\,m tripod mast
+carrying a tracking panel antenna that faces the UAV.
+\item \textbf{Between them:} the midhaul radio, which carries F1-C, F1-U and
+the UAV's MAVLink.
+\end{itemize}
+The UAV takes off from a level launch pad near its home position and flies to
+its hover point over the robots' operating area. \todo{State where the ground
+station sits in the g3 worlds used by the campaign.}
+
+\section{The F1 Midhaul Path}\label{sec:tb-midhaul}
+F1 runs over SCTP (control) and GTP-U (user data) between the CU and DU
+processes. On the platform, this traffic is routed through a Linux traffic
+control (\texttt{netem}) queue whose delay, rate and loss follow the midhaul
+model of Section~\ref{sec:ch-midhaul} on every bridge tick: as the UAV moves,
+the midhaul's signal-to-noise ratio, and with it the achievable rate and the
+packet loss, change with the geometry between the UAV and the ground-station
+mast. One queue carries both directions, so the rate is shared as on a
+half-duplex radio.
+
+\todo{Resolve before submission: the NOMS paper states that at 100\% midhaul
+loss the F1 SCTP association times out and the DU drops, whereas the 14~Nov
+outage test (docs/MIDHAUL\_GROUND\_CU.md) found OAI's F1 surviving a 7-minute
+total cut with no SCTP events, service resuming within 5\,s. Check which holds
+for the campaign configuration, and state it as a limitation: a production DU
+may bar its cell after a long F1 loss.}
+
+\section{UAV Flight with PX4 and Gazebo}\label{sec:tb-flight}
+The UAV is a PX4~\cite{meier2015px4} x500 quadrotor in software-in-the-loop,
+flown in offboard mode in a 5\,m/s wind. Robots, UAV and terrain run in
+Gazebo Harmonic~\cite{gazebo}. The placement controller at the ground station
+sends position waypoints to PX4 over MAVLink, through the midhaul, and PX4
+tracks them with its own controllers and failsafes. Moves are split into legs
+of at most 30\,m; before each leg the ground under its path is sampled and, if
+the UAV would pass less than 20\,m above it, the UAV first climbs to clear the
+highest point by 20\,m. Height targets are given above the local ground.
+Battery drain is modelled. \todo{PX4 version (the tree is v1.17.0); confirm the
+battery model and whether a battery swap ever occurred in the campaign.}
+
+The details of flight belong to the platform, not to the placement policies:
+every policy in Chapter~\ref{ch:ai} issues only target positions, and the same
+flight stack carries them out.
+
+\section{Robots, Missions and Application Traffic}\label{sec:tb-robots}
+Each of the four robots follows a scripted search mission through the world,
+the same for every placement policy at a given random seed, so that the
+policies differ only in how they fly the UAV. Each robot carries the traffic
+of a SAR platform: C2 commands from the ground at 100\,Hz, telemetry, LiDAR
+scans, thermal frames and uplink video replayed from real drone rescue
+footage~\cite{cafarelli2022mobdrone}. Chapter~\ref{ch:method} specifies each
+flow and the service requirement it must meet.
+
+\section{Uplink Congestion and the Adaptive Cap}\label{sec:tb-cap}
+Early experiments showed a failure that no radio model predicts. A weak
+uplink in forest carries only 0.1--0.5\,Mb/s, but the robots offered video at
+a fixed rate; the OAI UE queued the excess without bound, C2 waited minutes
+behind the backlog, and links stayed effectively down for 14--18 minutes after
+the load stopped \todo{cite docs/CONGESTION\_TEST\_REPORT.md}. Each robot
+therefore runs a delay-driven uplink cap in its own network namespace. A probe
+measures the round-trip time to the core five times a second, in a priority
+class that skips the video queue, so its delay rises only when a backlog
+builds inside the modem. The cap on the video flow is cut by 30\% when that
+delay rises more than 150\,ms above its recent minimum, and raised gently while
+the link stays clean. C2, telemetry and sensor flows bypass the cap with strict
+priority. The cap uses only what a robot can measure itself: delay and bytes
+sent, never the simulator's path loss.
+
+This is application-level prioritisation inside each robot, not separate 5G
+QoS flows. Separating the flows inside the network is the subject of the
+network slicing study in Chapter~\ref{ch:slicing}.
+
+\section{Parallel Isolated Stacks}\label{sec:tb-parallel}
+A 20-minute mission takes about 23 minutes with bring-up and checks, so a
+campaign of several hundred missions on one stack would take weeks. The
+platform therefore runs two complete stacks side by side on one host. Each
+stack, with its own core, database, CU, DU, UEs, Gazebo, PX4, channel bridge
+and robot namespaces, runs in its own Linux network, mount and PID namespaces.
+Nothing inside a stack is renamed: ports, addresses, file paths and
+configuration files are exactly those of a single-stack run, so both stacks
+run the same software and settings. Each stack's radio thread is pinned to a
+dedicated processor core.
+
+The two stacks are independent single-cell experiments, not cooperating
+cells. Running two at once cost about 2\% of uplink capacity in a saturation
+test (27.0--27.3\,Mb/s per stack against 27.6--28.2\,Mb/s for one stack, four
+robots, 60\,s), and three stacks cost 4--11\%; at most two are used.
+
+\section{Reliability: Watchdogs, Recovery and Run Checks}\label{sec:tb-reliability}
+Long unattended campaigns need the platform to detect and recover from its own
+failures, and to refuse to count a run that did not measure what it claims.
+\begin{itemize}
+\item \textbf{Gated bring-up.} Every stack start checks, in order, the core,
+the subscribers, the CU and DU, all four UEs attached with their tunnels inside
+their namespaces, the channel bridge, the midhaul shaper and the UAV airborne
+at its hover point; any failure aborts the bring-up, which is retried once.
+\item \textbf{Watchdog.} A UE process that dies, or that searches for the
+cell for longer than a set time while it should be able to hold a link, is
+restarted. The synchronisation assist that compensates the emulated UE's
+re-acquisition artefact is described with the radio mapping in
+Section~\ref{sec:ch-mapping}.
+\item \textbf{Run validity.} After each mission, the run is checked: all
+rows recorded, the channel actually applied (the channel log has the expected
+number of rows), and no guard tripped. A run that fails a check is not
+counted.
+\item \textbf{Queue and freeze.} Missions are queued as job files and run by
+one worker per stack. Before a campaign, the hashes of all code and model files
+are recorded, and the worker stops if any of them changes, so every run of a
+campaign uses identical software.
+\end{itemize}
+Chapter~\ref{ch:method} reports how these mechanisms behaved in the campaign,
+including the host crashes and failed bring-ups that occurred.
+\todo{Name the host (CPU, RAM) and the run time per mission.}

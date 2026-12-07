@@ -1,0 +1,39 @@
+% AI training pipeline, as implemented in scripts/mission/mission_runner.py
+% (policy=explore), scripts/ai/features.py and scripts/ai/train.py (16 Nov 2026).
+% Build: pdflatex fig_ai_training.tex
+\documentclass[tikz,border=2pt]{standalone}
+\usepackage{times,amsmath}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\begin{document}
+\begin{tikzpicture}[font=\scriptsize, node distance=3.2mm,
+  box/.style={draw, rounded corners=1.5pt, align=left, text width=74mm, inner sep=2.5pt},
+  key/.style={box, fill=black!8},
+  bad/.style={draw, dashed, rounded corners=1.5pt, align=left, text width=74mm, inner sep=2.5pt, text=black!70},
+  ar/.style={-{Stealth[length=1.4mm]}, semithick}]
+\node[key] (fly) {\textbf{1. Exploration flights} (20\,min each, same stack and missions as the evaluation)\\
+  The UAV visits a new random point every 45\,s, within 150\,m of the robots' centroid and
+  25--100\,m above ground; it retreats to its last good point if the measured midhaul SNR falls
+  below 18\,dB. Robots follow their normal missions. Exploration seeds are never evaluated.};
+\node[box, below=of fly] (log) {\textbf{2. Logged every second (what a fielded system measures)}\\
+  GPS of the UAV, the robots and the ground kit;\ per robot, the DU's MAC KPIs (uplink SNR,
+  BLER, MCS, CQI, power headroom, retransmissions) and service KPIs (C2 delivery and delay,
+  telemetry age, video rate, ready now);\ the measured midhaul SNR.};
+\node[box, below=of log] (samp) {\textbf{3. Samples: one per robot and second $t$}\\
+  \emph{Current} UAV position: at $t$.\ \emph{Candidate} position: where the UAV actually was at
+  $t{+}20$\,s.\ Features: distances and elevation angles robot--UAV for both positions, their
+  free-space change, distance moved, candidate height above the robot, and the robot's KPIs at
+  $t$.\ \textbf{Label:} is this robot duty-ready at $t{+}20$\,s?};
+\node[bad, below=of samp] (forb) {\textbf{Input check. Never used as input:} path loss, LoS state, terrain or building geometry, the
+  world's name, or anything from the channel simulator (checked by an assertion on every feature name).};
+\node[key, below=of forb] (fit) {\textbf{4. Model: gradient-boosted trees} (LightGBM; 300 trees, learning rate 0.05, 31 leaves)\\
+  Output: $P(\text{robot ready in }20\,\mathrm{s}\mid\text{features})$.};
+\node[box, below=of fit] (val) {\textbf{5. Validation: leave one terrain out}\\
+  Train on all terrains but one, test on the held-out terrain (AUC); the terrain's name only
+  splits the folds. Then fit on all exploration data and export the model.};
+\draw[ar] (fly) -- (log);
+\draw[ar] (log) -- (samp);
+\draw[ar] (samp) -- (forb);
+\draw[ar] (forb) -- (fit);
+\draw[ar] (fit) -- (val);
+\end{tikzpicture}
+\end{document}

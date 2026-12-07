@@ -1,0 +1,106 @@
+\section{Terrain-Blind AI Placement}\label{sec:placement}
+
+The policy approximates (\ref{eq:problem}) by receding-horizon search over a
+finite set of candidate positions. Every $T_d=15$~s it scores each candidate
+by the predicted readiness of the team $H=20$~s ahead and flies to the best
+feasible one. The prediction combines a model learned offline across
+terrains with a correction learned online in the current terrain. The
+online part is the key design decision: a terrain-blind model cannot know a
+new terrain in advance and must learn it on the spot.
+
+\subsection{Candidate Set}
+
+Let $\mathbf{c}_0=(\bar{x},\bar{y})$ be the centroid of the robots' GPS
+positions. The candidate set is a horizontal grid of offsets
+$\delta\in\{-90,-60,\dots,90\}$~m around $\mathbf{c}_0$ in each axis,
+crossed with four heights above ground $a\in\{30,45,60,80\}$~m, plus the
+current position. This gives $7\times7\times4+1=197$ candidates. Heights
+are relative to the terrain under each candidate, so that the flight
+controller follows the terrain.
+
+\subsection{Offline Readiness Model}
+
+For robot $i$ and candidate $\mathbf{c}$, a gradient-boosted tree
+classifier (LightGBM~\cite{ke2017lightgbm}) estimates
+$\hat{P}_i(\mathbf{c})=\Pr\{r_i(t+H)=1 \mid \mathbf{f}_i(t,\mathbf{c})\}$.
+The feature vector $\mathbf{f}_i$ has three groups:
+\begin{itemize}
+\item \emph{Geometry}, for the current and candidate UAV positions:
+horizontal and 3D distance to the robot, elevation angle, the free-space
+change $20\log_{10}(d_{3\mathrm{D}}^{\mathrm{cand}}/d_{3\mathrm{D}}^{\mathrm{cur}})$,
+the change in elevation, the move length, and the candidate's height above
+the robot.
+\item \emph{Radio KPIs} from the DU MAC: uplink SNR, BLER, MCS and
+retransmission share, CQI, and power headroom.
+\item \emph{Service KPIs}: C2 delivery, round-trip and one-way p95 delay,
+telemetry AoI, video goodput, and the robot's current readiness.
+\end{itemize}
+A guard rejects any feature whose name refers to path loss, LoS, terrain,
+buildings, vegetation or shadowing. Training samples come from dedicated
+exploration missions (Section~\ref{sec:design}): each sample pairs the
+state at $t$ with the UAV position and the robot's readiness at $t+H$. The
+model has 300 trees, 31 leaves, a learning rate of 0.05 and at least 50
+samples per leaf. It is evaluated leave-one-terrain-out, so that it is
+always scored on a terrain it has not seen. The candidate prior rewards the
+mean and penalises leaving any robot behind:
+\begin{equation}\label{eq:prior}
+  \pi(\mathbf{c}) = \frac{1}{N}\sum_{i\in\mathcal{R}}\hat{P}_i(\mathbf{c})
+                  + \lambda\min_{i\in\mathcal{R}}\hat{P}_i(\mathbf{c}),
+  \qquad \lambda = 0.5 .
+\end{equation}
+
+\subsection{Online Residual Correction}
+
+After each decision, the policy observes the mean fraction of robots that
+were ready during the dwell at the chosen position, skipping its first
+5~s. A Gaussian process (GP)~\cite{rasmussen2006gp} is fitted to the
+residual between this observation and the prior's prediction. Its inputs
+are the candidate's offset from the centroid and its height,
+$\mathbf{u}=(\delta_x,\delta_y,a)$. The kernel is
+$k(\mathbf{u},\mathbf{u}')=\sigma_f^2\exp\!\bigl(-\tfrac{1}{2}\sum_j(u_j-u'_j)^2/\ell_j^2\bigr)+\sigma_n^2\mathbb{1}[\mathbf{u}=\mathbf{u}']$,
+with $\sigma_f^2=0.1$, $\boldsymbol{\ell}=(60,60,25)$~m and
+$\sigma_n^2=0.02$, all fixed. The posterior mean $\mu(\mathbf{c})$
+corrects the prior, and the posterior standard deviation $s(\mathbf{c})$
+adds an upper-confidence exploration bonus.
+
+\subsection{Midhaul Constraint and Decision Rule}
+
+The midhaul constraint in (\ref{eq:problem}) is enforced without terrain
+knowledge. The candidate's SNR is extrapolated from the \emph{measured}
+current SNR by the free-space change at 5.8~GHz,
+$\hat{\gamma}_{\mathrm{mh}}(\mathbf{c})=\gamma_{\mathrm{mh}}^{\mathrm{now}}
+-[\mathrm{FSPL}(\|\mathbf{c}-\mathbf{g}\|)-\mathrm{FSPL}(\|\mathbf{p}-\mathbf{g}\|)]$.
+Candidates with $\hat{\gamma}_{\mathrm{mh}}<\gamma_{\min}=9$~dB are
+discarded. This threshold is the MCS0 threshold plus a 4~dB margin. The
+score is
+\begin{equation}\label{eq:score}
+  S(\mathbf{c}) = \pi(\mathbf{c}) + \mu(\mathbf{c}) + \kappa\, s(\mathbf{c})
+                - \beta\,\frac{\|\mathbf{c}-\mathbf{p}\|}{100\ \mathrm{m}},
+\end{equation}
+with $\kappa=0.15$ and $\beta=0.03$. The UAV moves only if the best score
+exceeds the score of staying by more than a hysteresis of 0.03.
+Algorithm~\ref{alg:policy} summarises the loop.
+
+\begin{algorithm}[t]
+\caption{Terrain-blind placement (every $T_d$ seconds)}\label{alg:policy}
+\begin{algorithmic}[1]
+\STATE observe GPS $\mathbf{p},\{\mathbf{q}_i\}$, KPIs, $\gamma_{\mathrm{mh}}^{\mathrm{now}}$
+\IF{a previous decision $(\mathbf{u}^\ast,\hat{y}^\ast)$ exists}
+  \STATE $y\leftarrow$ mean ready fraction during its dwell
+  \STATE add $(\mathbf{u}^\ast,\ y-\hat{y}^\ast)$ to the GP data
+\ENDIF
+\STATE build the candidate set $\mathcal{C}$ around the centroid
+\FORALL{$\mathbf{c}\in\mathcal{C}$}
+  \STATE $\pi(\mathbf{c})$ from (\ref{eq:prior}); $\mu,s$ from the GP
+  \STATE $S(\mathbf{c})$ from (\ref{eq:score}); $S(\mathbf{c})\leftarrow-\infty$ if $\hat{\gamma}_{\mathrm{mh}}(\mathbf{c})<\gamma_{\min}$
+\ENDFOR
+\STATE $\mathbf{c}^\ast\leftarrow\arg\max S$; keep $\mathbf{p}$ if $S(\mathbf{c}^\ast)-S(\mathbf{p})<0.03$
+\STATE fly to the chosen position through the flight controller
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Ablations}
+
+Two variants isolate the parts of the policy. \emph{Offline-only} drops
+the GP ($\mu=s=0$). \emph{Online-only} replaces the prior with a constant
+0.5, so that the GP learns from scratch during the mission.

@@ -1,0 +1,89 @@
+\section{Introduction}\label{sec:intro}
+
+After an earthquake, flood or fire, the ground robots sent into a disaster
+site need mission-critical links: command and control (C2) to steer them,
+telemetry to locate them, and sensor and video streams to show what they
+find. The terrestrial network they would use is often destroyed or
+overloaded~\cite{murphy2014disaster}. Field trials now co-design search-and-rescue robot teams with 5G standalone edge networks~\cite{bravoarrabal2026sar}. A 5G base station (gNB) carried by an
+unmanned aerial vehicle (UAV) can bring a private cell to the
+team~\cite{mozaffari2019tutorial,banafaa2024survey}. Where the UAV flies then
+decides which robots can work. A position that serves three robots well can
+leave the fourth, inside a collapsed building or behind a ridge, unable to
+receive commands.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_stranded}
+\caption{One stranded robot strands the team. Hilly world, UAV hovering
+above the launch point: when robot alpha walks behind a ridge, its path
+loss rises by about 30~dB, alpha drops out, and with it the time that all
+four robots are ready for duty.}\label{fig:stranded}
+\end{figure}
+
+Placement of aerial base stations is well studied. The common approach is
+to optimise coverage, rate or received power under an analytic or simulated
+channel, increasingly with learning~\cite{alhourani2014modeling,fu2024joint,lyu2024sdl,romero2024radiomaps,wang2024fastonline}.
+Four gaps separate that work from a deployable system for search and
+rescue (SAR):
+\begin{itemize}
+\item \emph{G1: Service, not signal.} A robot with a strong signal is still
+useless if its commands arrive late or its telemetry is stale. What matters
+is whether every robot can do its job at the same time.
+\item \emph{G2: Placement outside the stack.} Recent placement work,
+including learned and service-aware placement, is evaluated in
+simulation~\cite{fu2024joint,lyu2024sdl,mohammadhosseini2026place}.
+Measurement-driven placement on a real stack has been shown for an LTE
+cell, maximising throughput~\cite{chakraborty2018skyran}. Aerial 5G
+testbeds fly predefined paths or fixed
+positions~\cite{moore2024aerpaw,bordin2025aero}. Effects that decide
+service, such as queueing, attach and re-synchronisation, are therefore
+absent from 5G placement studies.
+\item \emph{G3: The architecture constrains placement.} With a split gNB,
+the UAV carries only the distributed unit (DU), as in recent
+OpenAirInterface aerial-DU
+prototypes~\cite{mundlamuri2023iab,duboc2026lightweight}. The central unit
+(CU) and core stay on the ground, behind a midhaul radio. Backhaul-aware
+placement treats this link as a capacity
+limit~\cite{romero2024radiomaps}; here its failure takes the whole cell
+down. For deployable SAR networks, the backhaul rather than the radio access
+is the main obstacle~\cite{pilvik2026deployable}. A placement that serves the robots but breaks the midhaul is not a
+solution.
+\item \emph{G4: Fidelity of emulation.} Emulators are increasingly used to
+evaluate aerial 5G~\cite{iye2025owdt}, but we found no study that measures how
+faithfully an emulated UE holds and re-acquires a cell. Unchecked, this
+can decide a placement comparison.
+\end{itemize}
+
+\textit{Contributions.}
+\begin{enumerate}
+\item \emph{(G1, G3)} A system model for a UAV-mounted, CU/DU-split 5G cell
+serving a robot team. It includes a \emph{duty-readiness} metric that
+combines one-way C2 delivery and delay (from 3GPP UAV C2 requirements),
+telemetry age of information, and sensor and video delivery. Placement is
+posed as maximising the share of time that all robots are ready, subject to
+the midhaul (Section~\ref{sec:system}).
+\item \emph{(G2, G4)} An emulation platform that couples OpenAirInterface
+(CU/DU split over an emulated midhaul), Open5GS, PX4 flight and 3GPP
+TR~38.901- and ITU-R-governed worlds. It comes with a \emph{measured}
+calibration of the emulated UE. The UE re-acquires the cell only
+20--25~dB above the level at which it holds a link. We give a link-budget
+mapping and a disclosed compensation that keep results from depending on
+this artefact (Section~\ref{sec:platform}).
+\item \emph{(G2)} An evaluation of placement inside the full stack over
+six conditions with paired seeds, against an oracle upper bound and under a
+statistical analysis fixed before the campaign
+(Sections~\ref{sec:design}--\ref{sec:results}).
+\todo{one-sentence statement of the main result.}
+\end{enumerate}
+
+The work falls under 5G and mission-critical networks, monitoring and
+measurement, and testbed experimentation. It extends our earlier
+study~\cite{makhubela2026satnac} in several ways:
+\begin{itemize}
+\item two robots become a team of four with C2, telemetry, sensor and video
+traffic;
+\item the earlier terrain channel \verify\ becomes 3GPP- and
+ITU-R-governed worlds;
+\item a monolithic gNB becomes a CU/DU split over a midhaul;
+\item the node is flown by PX4 in wind.
+\end{itemize}

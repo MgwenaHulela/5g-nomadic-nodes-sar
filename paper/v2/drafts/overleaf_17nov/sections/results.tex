@@ -1,0 +1,186 @@
+\section{Results}
+\label{sec:results}
+% Numbers: paper/v2/figs/ai_results_numbers.txt (make_ai_results.py, 17 Nov 2026,
+% five paired seeds; paired bootstrap, 10,000 resamples, fixed RNG seed).
+
+\subsection{Experimental Campaign}
+We analyse $166$ valid missions of $1200$\,s each (first $20$\,s removed as
+warm-up): $30$ each for B0, B1 and the AI (five paired seeds in each of the six
+conditions of Section~V), $18$ for the oracle (three seeds), $18$ for the
+ablation (Section~\ref{sec:results-ablation}) and $40$ exploration missions
+used only to train the readiness predictor. Seeds are paired across arms, so
+the robots follow identical paths. B0 hovers at $40$\,m over the launch point
+and B1 follows the robots' centroid at $40$\,m. The primary metric is
+$R_{all}$, the percentage of seconds in which all four robots meet every duty
+requirement. Fifteen missions were excluded and repeated with the same seed:
+seven made with the superseded collapsed-building wall model, one interrupted
+by a host out-of-memory fault, two in which the AI's model process failed at
+start-up, four AI missions flown before the midhaul guard was added, and one
+in which the guard returned the UAV to the failing position
+(Section~\ref{sec:stats}). Following Section~V-D, a paired difference is
+called established only when its $95\%$ paired-bootstrap interval excludes
+zero.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figs/fig1_rall_by_condition.pdf}
+\caption{$R_{all}$ per condition for B0 (hover), B1 (centroid following), the
+AI and the oracle reference. Bars: mean over seeds (five for B0, B1 and AI;
+three for the oracle); markers: individual seeds.}
+\label{fig:rall}
+\end{figure*}
+
+\begin{table*}[!t]
+\centering
+\caption{Baselines: $R_{all}$ (\%, mean $\pm$ s.d.\ over five paired seeds),
+paired difference B1$-$B0 (pp, 95\% paired-bootstrap CI; $^{*}$ CI excludes
+zero), and mean longest outage of any robot (s).}
+\label{tab:main}
+\input{figs/tab_main5.tex}
+\end{table*}
+
+\subsection{Baseline Performance}
+Availability depends strongly on the environment (Table~\ref{tab:main}). In
+rural terrain B0 reaches $88.0\%$ $R_{all}$. At the other extreme, with
+$30$\,dB of rubble loss both baselines stay below $8\%$ and are
+indistinguishable ($+0.5$\,pp, CI $[-0.9, 1.9]$). In urban terrain and forest,
+hovering delivers only $15.9\%$ and $11.6\%$.
+
+\subsection{Effect of Following the Robots}
+Following the robot centroid (B1) improves $R_{all}$ where line of sight is
+the limiting factor. In forest, B1 raises $R_{all}$ from $11.6\%$ to $27.4\%$
+($+15.8$\,pp, CI $[9.0, 21.4]$), positive in all five seeds; in urban terrain
+the gain is $+6.9$\,pp (CI $[0.7, 14.2]$) and with $0$\,dB rubble $+8.1$\,pp
+(CI $[2.5, 13.7]$). The fraction of time with at least three of four robots
+ready rises by $21.6$\,pp in forest and $15.9$\,pp in urban terrain, and in
+forest B1 shortens the mean longest outage from $571$\,s to $340$\,s.
+
+B1 is not uniformly better, and its failures are large. In hilly terrain its
+mean $R_{all}$ is $14.9$\,pp below B0 (CI $[-35.5, 5.6]$, not established),
+driven by two seeds. In seed~2 a single robot suffered a $601$\,s outage. In
+seed~4 the UAV, following the team behind a ridge, lost the midhaul for
+$754$\,s, which cut every robot off ($R_{all}=18.2\%$); B1 does not check the
+midhaul (Section~V-A). In rural terrain the difference ($-7.3$\,pp, CI
+$[-28.8, 6.9]$) is likewise driven by one seed ($-49.6$\,pp), in which one
+robot was out for $600$\,s. Following the centroid therefore helps when
+obstruction dominates but can strand a robot or the whole cell where the
+terrain is open.
+
+\subsection{Link Geometry}
+Readiness is governed by line of sight and range. In forest, per-robot
+readiness falls from $98\%$ within $25$\,m of the UAV to $13\%$ beyond
+$150$\,m; urban terrain and $0$\,dB rubble show the same trend, while rural
+and hilly terrain stay above $90\%$ at all ranges when a line of sight exists.
+Pooling all valid runs, the fraction of ready robot-seconds is $0.60$--$0.97$
+with line of sight against $0.06$--$0.66$ without it. Video delivery (at least
+$0.48$\,Mb/s with at least $95\%$ of frames) is the requirement most often
+violated in not-ready seconds ($78$--$98\%$ across conditions), so the video
+threshold largely determines the absolute $R_{all}$ values. This is why
+Section~V-D includes a threshold-sensitivity analysis.
+\todo{The numbers in this paragraph come from the three-seed baseline runs (16
+Nov); refresh them from all valid runs or state that they are baseline-only.}
+
+\subsection{Learned Placement}
+\label{sec:results-ai}
+
+\begin{table*}[!t]
+\centering
+\caption{All arms: $R_{all}$ (\%, mean; B0, B1 and AI over five paired seeds,
+oracle over three), paired differences of the AI against B1 and B0 (pp, 95\%
+paired-bootstrap CI; $^{*}$ CI excludes zero), and the share of the oracle's
+gain over B0 captured by the AI, $G_{\mathrm{AI}}$ (Section~\ref{sec:stats};
+reported where the oracle exceeds B0 by more than 5\,pp).}
+\label{tab:ai}
+\input{figs/tab_ai.tex}
+\end{table*}
+
+Table~\ref{tab:ai} and Fig.~\ref{fig:rall} compare the AI with both baselines
+and the oracle reference. Against B1, the AI is higher in urban terrain
+($+21.0$\,pp, CI $[10.0, 31.8]$), forest ($+19.3$\,pp, CI $[12.0, 25.2]$)
+and hilly terrain ($+14.5$\,pp, CI $[1.8, 29.5]$). In urban terrain and forest
+it is higher in all five seeds; in hilly terrain the first three seeds differ
+by only $+1.0$ to $+2.5$\,pp and the gain comes from seeds~4 and~5
+($+39.2$ and $+27.4$\,pp), in which B1 failed as described above. In rural
+terrain and with $0$ or $30$\,dB rubble the difference is not established.
+The AI's mean is not below B1's in any condition.
+
+Against B0, the AI is higher in urban terrain ($+27.9$\,pp, CI
+$[20.9, 37.4]$), forest ($+35.1$\,pp, CI $[26.9, 43.8]$) and with $0$\,dB
+rubble ($+13.9$\,pp, CI $[3.8, 22.0]$). With $30$\,dB rubble the difference
+($+1.7$\,pp) is established but operationally negligible, as every arm stays
+below $10\%$. In rural and hilly terrain, where B0 already serves the team
+well, the difference is not established ($+3.1$ and $-0.4$\,pp). In hilly
+seed~2 the AI reached $50.0\%$ against $95.2\%$ for B0, so moving the cell
+remains a risk in open terrain even when the controller checks the midhaul.
+
+The AI also helps the weakest robot. In forest the worst robot's readiness
+rises from $23.9\%$ (B0) and $37.0\%$ (B1) to $61.6\%$, and the mean longest
+outage falls from $571$ and $340$\,s to $239$\,s; in urban terrain the worst
+robot rises from $46.4\%$ and $50.2\%$ to $61.4\%$ and the longest outage
+falls from $352$ and $344$\,s to $166$\,s.
+
+The oracle reference places these gains in context. In urban terrain the AI
+($43.9\%$) nearly matches the oracle ($44.6\%$, $G_{\mathrm{AI}}=0.97$ against
+$0.24$ for B1), and in forest it captures $70\%$ of the oracle's gain over B0
+($0.32$ for B1). In hilly terrain the oracle reaches $89.5\%$, so better
+positions than the launch point exist, but neither the AI
+($G_{\mathrm{AI}}=-0.03$) nor B1 ($-0.94$) finds them. With $0$\,dB rubble
+the oracle falls below B0 ($-8.8$\,pp, CI $[-17.4, -2.1]$, three seeds): its
+criterion, predicted uplink attenuation without shadowing, does not capture
+duty-readiness inside collapsed buildings, which confirms that the oracle is
+a reference and not a bound (Section~V-A).
+
+\subsection{Ablation}
+\label{sec:results-ablation}
+\begin{table}[t]
+\centering
+\caption{Ablation over seeds~1--3: $R_{all}$ (\%) of the full AI, the
+offline-only and the online-only controllers, and paired differences to the
+full AI (pp, 95\% CI; $^{*}$ CI excludes zero).}
+\label{tab:ablation}
+\resizebox{\columnwidth}{!}{\input{figs/tab_ablation.tex}}
+\end{table}
+
+The ablation was run in hilly terrain, urban terrain and $30$\,dB rubble with
+three seeds (Table~\ref{tab:ablation}). Without the pretrained predictor, the
+online-only controller is lower than the full AI in urban terrain
+($-20.7$\,pp, CI $[-40.0, -8.8]$) and with $30$\,dB rubble ($-2.2$\,pp), so
+the Gaussian-process correction alone cannot find good positions within a
+$20$\,min mission. The offline-only controller is not distinguishable from
+the full AI in hilly or urban terrain and slightly higher with $30$\,dB rubble
+($+1.8$\,pp, CI $[0.3, 3.2]$), and it flies less (urban: $1253$\,m against
+$2120$\,m). The pretrained predictor therefore carries the gain; the online
+correction did not add an established benefit in these three conditions.
+
+\subsection{Cost and Midhaul}
+Moving the cell costs flight. Per $20$\,min mission, B0 flew $68$\,m of
+station-keeping, the oracle $504$\,m, B1 $922$\,m and the AI $1844$\,m. B0's
+midhaul SNR never fell below $29.7$\,dB and the oracle's below $25.1$\,dB. B1
+fell below $\gamma_{\min}=18$\,dB in $14$ of $30$ missions ($115$\,s per
+mission on average) and lost the midhaul once. The AI fell below
+$\gamma_{\min}$ in $8$ of $30$ missions, for $12$\,s per mission on average,
+and never lost the midhaul: its guard intervened $55$ times, in $7$ missions,
+because the free-space midhaul estimate cannot see buildings. A decision takes
+about $26$\,ms ($17$\,ms for the predictor over $197$ candidates and four
+robots, $9$\,ms for the Gaussian process, measured offline on the campaign
+host), against a $15$\,s decision interval.
+
+\subsection{Sensitivity to the Thresholds}
+Under the loose and on-time-video settings every verdict is unchanged. Under
+the strict setting two change: the AI's gain over B1 in hilly terrain is no
+longer established ($+12.2$\,pp, CI $[-1.6, 26.6]$), and its gain over B0 in
+rural terrain becomes established ($+4.8$\,pp, CI $[2.9, 6.8]$). The forest
+gains shrink under strict thresholds (AI$-$B0 from $+35.1$ to $+13.9$\,pp,
+AI$-$B1 from $+19.3$ to $+9.2$\,pp, B1$-$B0 from $+15.8$ to $+4.8$\,pp) but
+remain established, so much of the forest advantage lies in seconds that meet
+the default thresholds but not the strict ones.
+
+\subsection{Limitations of the Results}
+Each condition has five paired seeds for B0, B1 and the AI, and three for the
+oracle and the ablation, so the intervals are wide and several differences
+rest on one or two seeds (hilly and rural). Per-condition comparisons are
+exploratory and no pooled cross-condition claim is made (Section~V-D). The
+predictor was trained on exploration missions flown in the same six worlds;
+held-out-terrain prediction is reported in Section~\ref{sec:ai}, but placement
+was not evaluated in an unseen world. Results come from an emulated testbed
+with a modelled channel and the interventions described in Section~IV.

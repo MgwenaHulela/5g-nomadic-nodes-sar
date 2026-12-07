@@ -1,0 +1,15 @@
+robot-seconds 283440; recomputed == logged ready: 100.00%
+share (%) of NOT-ready robot-seconds in which each requirement fails, B0+B1:
+             c2   tel  sens   vid  video_only      n
+cond                                                
+damaged0   47.9  25.8  26.7  89.3        45.6  15347
+damaged30  75.8  66.3  67.5  98.0        23.4  29734
+forest     60.8  22.6  23.8  89.5        34.9  23882
+hilly      79.0  61.3  64.1  96.8        16.7   7360
+rural      16.1   9.7  17.1  83.9        69.3   1960
+urban      49.1  26.7  29.3  93.3        48.0  17373
+pooled: c2            61.8
+tel           40.2
+sens          41.8
+vid           93.3
+video_only    34.7

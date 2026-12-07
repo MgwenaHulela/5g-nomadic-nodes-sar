@@ -1,0 +1,128 @@
+\section{Results}\label{sec:results}
+% Numbers in this section come from figs/results_numbers.txt, written by
+% figs/make_results.py from the run logs; regenerate before quoting.
+
+\subsection{Baselines: Does Moving the Cell Help?}\label{sec:res-base}
+
+\begin{table*}[t]
+\caption{Baselines per condition, over paired seeds: share of time all four
+robots are ready ($R_{\mathrm{all}}$), at least three ready, and the worst
+robot's ready share; paired difference B1$-$B0 in $R_{\mathrm{all}}$ with its
+95\,\% bootstrap CI and the verdict of the decision rule.}\label{tab:base}
+\centering\small
+\input{figs/tab_baselines.tex}
+\end{table*}
+
+% Numbers below: three paired seeds (16 Nov). Update when seeds 4--5 land.
+With three paired seeds per condition (Table~\ref{tab:base}), following the
+team (B1) raises $R_{\mathrm{all}}$ in two conditions and is not established
+in four. In forest it adds 19.8 points on average (per seed $+$14.1 to
+$+$23.8), and in urban 11.9 points ($+$6.9 to $+$21.2). In rural the hover
+point already serves the team ($R_{\mathrm{all}}\approx88\,\%$ in both arms)
+and moving changes nothing. With 30~dB of rubble, no position reaches a robot
+indoors and both arms stay near 8\,\%. Damaged buildings at 0~dB lean
+towards B1 ($+$6.0 points) without the interval excluding zero.
+
+Hilly terrain shows the risk of following blindly. The mean difference is
+$-$12.5 points and not established, but it comes from seeds that disagree:
+$+$11.7, $-$47.7 and $-$1.6. In the second seed, the centroid led the UAV
+about 120~m from the launch point, to a position from which robot alpha was
+ready only 48\,\% of the time, while from the hover point each robot had
+been ready at least 98\,\% of the time. A placement that tracks the team's
+geometry but not its links can strand a robot it was serving. This is the
+gap that the AI and the oracle are meant to close (Section~\ref{sec:res-ai}).
+
+\subsection{Where Readiness Is Lost}\label{sec:res-loss}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_ready_vs_loss}
+\caption{Share of robot-seconds ready against the modelled uplink loss at
+the emulator, over all valid runs with the UAV airborne and the midhaul up.}
+\label{fig:loss}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_loss_causes}
+\caption{Of the robot-seconds in which a robot is not ready (B0 and B1),
+the share that fails each duty-readiness condition. A second can fail
+several.}\label{fig:causes}
+\end{figure}
+
+Readiness degrades long before the link is lost
+(Fig.~\ref{fig:loss}). It falls from 84\,\% of robot-seconds below 2.5~dB
+of modelled uplink loss to 42\,\% at 12.5--15~dB, and to under 2\,\% beyond
+30~dB, although the UE holds its link up to about 28~dB
+(Table~\ref{tab:calib}). The reason is video. In every condition, video is
+among the failing conditions in at least 80\,\% of the seconds in which a
+robot is not ready (Fig.~\ref{fig:causes}). Video needs uplink capacity
+that shrinks as the link adapts its modulation. C2, which needs little
+capacity, survives longer.
+Lost readiness also outlasts the loss of coverage. Over 163 episodes in
+which a robot's modelled uplink loss exceeded 28~dB for at least 10~s and
+then fell below 20~dB, the robot took a median of 92~s (interquartile range
+70--139~s) to become ready again and stay ready for 5~s. Video was the last
+condition to recover in 154 of the 163 episodes: the delay-based rate
+controller climbs back from its floor by a few per cent per second, while
+C2, telemetry and the sensor streams recover within seconds.
+
+\begin{table}[t]
+\caption{Per-robot effect of following the team (B1) over paired seeds: the
+team's worst and best robot, and how many robots gained or lost more than
+5 points of ready time.}\label{tab:robots}
+\centering\small
+\input{figs/tab_robots.tex}
+\end{table}
+
+Following the team does not simply trade the best robot for the worst
+(Table~\ref{tab:robots}). In forest it lifts both: the worst robot's ready
+time rises from 24.6 to 38.8\,\% and the best robot's from 44.6 to
+94.1\,\%, and 10 of the 12 robot-runs gain more than 5 points. In urban, 8
+of 12 robot-runs gain more than 5 points and 3 lose more than 5, so the team
+gains even though individual robots pay. In hilly terrain the worst robot
+falls from 88.5 to 71.9\,\%, entirely through the one stranded robot
+above.
+
+\subsection{AI-Assisted Placement}\label{sec:res-ai}
+\todo{After training and the AI runs. One comparison table of all arms per
+condition: B0, B1, AI and the oracle upper bound, with paired CIs, and the
+share of the oracle's gain over B0 that each arm captures.}
+
+\subsection{Cost of Moving the Cell}\label{sec:res-cost}
+\begin{table}[t]
+\caption{Cost per arm, mean per run: distance flown (including
+station-keeping in wind), median midhaul SNR, share of time the midhaul was
+down, median height above ground, and activations of the sync assist
+(Section~\ref{sec:calib}).}\label{tab:cost}
+\centering\small
+\resizebox{\columnwidth}{!}{\input{figs/tab_cost.tex}}
+\end{table}
+
+% numbers: 3 paired seeds (16 Nov); update at 5 seeds
+Following the team costs flight: B1 flew about 790~m per 20-min run, against
+65~m of station-keeping in wind for B0, and the midhaul paid for it. Neither
+baseline lost the midhaul, but in 7 of B1's 18 runs (urban and damaged) its
+SNR fell below $\gamma_{\min}=18$~dB, to as little as 8.4~dB, when buildings
+came between the UAV and the ground station; B0's never fell below 29.7~dB.
+B1 does not check the midhaul and so cannot know how close it came. The
+sync assist intervened more often under B0 (20.1 per run) than under B1
+(12.1), so it does not favour the moving arm. \todo{AI and oracle rows and the AI's decision time,
+after their runs.}
+
+\subsection{Sensitivity to the Thresholds}\label{sec:res-sens}
+\begin{table}[t]
+\caption{Mean paired difference B1$-$B0 in $R_{\mathrm{all}}$ (points) under
+each threshold setting (Section~\ref{sec:design}); $^{*}$: the 95\,\% CI
+excludes zero.}\label{tab:sens}
+\centering\small
+\input{figs/tab_sensitivity.tex}
+\end{table}
+
+% numbers: 3 paired seeds (16 Nov); update at 5 seeds
+No verdict depends on the choice of thresholds (Table~\ref{tab:sens}). Urban
+and forest favour B1 under all four settings, and the other four conditions
+are not established under any. The size of the forest gain does depend on
+it: under the strict setting it shrinks from 19.8 to 6.0 points, so much of
+B1's advantage there lies in seconds that meet the default thresholds but
+not the strict ones. \todo{AI and oracle verdicts under each setting.}

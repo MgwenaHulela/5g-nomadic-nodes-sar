@@ -1,0 +1,169 @@
+\documentclass[10pt]{article}
+\usepackage[a5paper,margin=12mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,booktabs,tabularx,enumitem,xcolor,tikz}
+\usepackage[hidelinks]{hyperref}
+\usetikzlibrary{positioning,arrows.meta}
+\setlist{nosep,leftmargin=*}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\definecolor{crit}{HTML}{C0392B}\definecolor{vid}{HTML}{2E86C1}\definecolor{sen}{HTML}{7D8C2E}
+\title{\textbf{Experiment E6: Network Slicing}\\\large How it helps, and the plan}
+\author{SAR nomadic 5G cell}
+\date{1 December 2026 (plan only, nothing built)}
+\begin{document}
+\maketitle
+
+\section*{1. How slicing would help}
+
+\textbf{The problem today.} Each robot has one data session, so the robot's modem holds
+\emph{one} queue for everything: C2, telemetry, LiDAR, thermal and video. Video is by far
+the largest flow. When the uplink weakens (forest, rubble, a far UAV), video piles up in
+that queue, and a C2 packet waits behind seconds of video. The robot then misses its C2
+and telemetry deadlines and stops being duty-ready, even though the link is still up.
+This congestion caused the forest outages in November.
+
+\textbf{What j1 does about it.} A shaper on the robot (\texttt{adaptive\_uplink\_cap})
+holds video back \emph{before} it reaches the modem, so C2 can go first. It works, but it
+has to \emph{guess} the link capacity from delay:
+\begin{itemize}
+  \item guess too low $\Rightarrow$ video is starved needlessly;
+  \item guess too high $\Rightarrow$ the modem queue fills and C2 waits again;
+  \item it is custom robot software, not part of the 5G network.
+\end{itemize}
+
+\textbf{What slicing changes.} Each robot gets one session per service class (slice). The
+5G stack gives the C2/telemetry slice its own radio bearer, with its own queue and a
+higher priority. Every time the base station grants the robot uplink capacity, the
+modem fills that grant \emph{from the highest-priority queue first} (logical-channel
+prioritisation, a standard 3GPP mechanism).
+
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize,
+  q/.style={draw,minimum width=30mm,minimum height=5mm,anchor=west},
+  lab/.style={font=\scriptsize\bfseries}]
+\node[lab] at (0,2.3) {Today: one queue};
+\node[q] (a) at (-1.7,1.6) {};
+\fill[vid!40] (-1.7,1.35) rectangle (0.9,1.85);
+\fill[crit!70] (0.9,1.35) rectangle (1.3,1.85);
+\node[font=\tiny] at (-0.4,1.6) {video video video};
+\node[font=\tiny,white] at (1.1,1.6) {C2};
+\draw[-{Latex}] (1.4,1.6) -- (1.9,1.6) node[right]{radio};
+\node[font=\tiny,align=center] at (0,1.0) {C2 waits behind the video backlog};
+
+\node[lab] at (0,0.3) {With slicing: a queue per slice};
+\node[q,fill=crit!70] at (-1.7,-0.3) {};\node[font=\tiny,white] at (-0.2,-0.3) {C2 + telemetry (1st)};
+\node[q,fill=sen!40] at (-1.7,-0.9) {};\node[font=\tiny] at (-0.2,-0.9) {LiDAR + thermal (2nd)};
+\node[q,fill=vid!40] at (-1.7,-1.5) {};\node[font=\tiny] at (-0.2,-1.5) {video (gets the rest)};
+\draw[-{Latex}] (1.4,-0.9) -- (1.9,-0.9) node[right]{radio};
+\end{tikzpicture}
+\end{center}
+
+\textbf{Expected benefits.}
+\begin{enumerate}
+  \item \textbf{C2 never waits behind video}, however large the video backlog. There is
+        no capacity to guess: the priority holds even when the link changes quickly.
+  \item \textbf{More video, not less.} The shaper no longer has to hold video back
+        conservatively, so video can use all the capacity C2 leaves free.
+  \item \textbf{Network-managed, standard.} Separation is set by the operator in the core
+        (slice, 5QI, IP pool and caps per slice), not by custom software on each robot.
+        Each slice can also be measured separately.
+  \item \textbf{Optional: isolation between robots.} With a scheduler patch, the base
+        station could reserve radio resources for the critical slice of \emph{all}
+        robots, so one robot's video cannot crowd out another robot's C2.
+\end{enumerate}
+
+\textbf{What slicing cannot do.}
+\begin{itemize}
+  \item It does not create capacity. If the robot is out of coverage, no slice helps.
+        That is the placement controller's job: \emph{placement fixes coverage, slicing
+        fixes contention}. The two are complementary.
+  \item OAI does not enforce guaranteed bit rates, so we will never claim guarantees,
+        only measured effects.
+  \item Under normal load we expect little or no difference. The gain should show under
+        heavy video load. That is why the experiment includes a stress load.
+\end{itemize}
+
+\textbf{For the paper.} TNSM currently says ``slicing is not implemented, application
+priority only''. E6 turns that limitation into a result: does 5G-native separation keep
+the team ready as well as, or better than, the robot-side shaper?
+
+\section*{2. What the stack can do (checked 1 Dec)}
+\begin{tabularx}{\linewidth}{@{}lL@{}}
+\toprule
+Core (Open5GS) & Several slices, DNNs and 5QIs per robot: configuration only. \\
+OAI UE & Several sessions per robot, one network interface each. \\
+OAI CU & C2/telemetry (5QI 80/82) get a \textbf{dedicated radio bearer} and priority:
+the main mechanism. \\
+OAI DU & Proportional fair; no slice-aware scheduler. Splitting radio resources between
+robots needs a C patch (optional, ``R2''). \\
+Host & No live config changes: each stack runs its own core in a namespace. \\
+\bottomrule
+\end{tabularx}
+
+\section*{3. Slice design}
+\begin{tabularx}{\linewidth}{@{}llllL@{}}
+\toprule
+Slice & SST & DNN & 5QI & Robot flows \\ \midrule
+URLLC & 2 & urllc & 82 (or 80) & C2, telemetry \\
+MIoT & 3 & iot & 7 or 9 & LiDAR, thermal \\
+eMBB & 1 & embb & 9 & video \\
+default & 1 & internet & 9 & registration, other traffic \\ \bottomrule
+\end{tabularx}
+
+\section*{4. Experiment design (proposal)}
+\textbf{Network modes}
+\begin{itemize}
+  \item N0: shared, no QoS (shows the problem; optional);
+  \item N1: shared + robot shaper (the j1 setup, the baseline);
+  \item N2: sliced, no shaper;
+  \item N3: sliced + shaper on video only;
+  \item R2: sliced + slice-aware scheduler (optional).
+\end{itemize}
+\textbf{Load:} nominal (adaptive video) and stress (1.5\,Mb/s fixed video).\\
+\textbf{Fixed:} AI-Full placement, four robots, the j1 seeds 1794300001--10, paired.\\
+\textbf{Worlds:} forest, damaged urban 10\,dB, hilly.\\
+\textbf{Size:} N1--N3 $\times$ 2 loads $\times$ 3 worlds $\times$ 10 seeds =
+\textbf{180 missions ($\approx$65\,h)}. Minimal version: 40 missions ($\approx$15\,h).
+The baseline is rerun on the new build; j1 runs are not reused.\\
+\textbf{Primary metric:} critical readiness (C2 + telemetry), N2$-$N1 and N3$-$N1,
+Holm-corrected.\\
+\textbf{Secondary:} team readiness, C2 p95 delay, telemetry age, video rate, per-slice
+throughput, radio-resource share, recovery time, session setup cost.\\
+\textbf{Hypotheses:} H1 under stress N2 $\ge$ N1; H2 N3 $>$ N1 in team readiness;
+H3 no difference under nominal load.
+
+\section*{5. Phases}
+\begin{tabularx}{\linewidth}{@{}lLl@{}}
+\toprule
+\# & Work & Time \\ \midrule
+0 & Full backup & done \\
+0b & Memtest overnight + BIOS update (7 crashes in j1) & 1 night \\
+1 & Core slices on one stack & ½ day \\
+2 & One robot, four sessions, check bearers & ½ day \\
+3 & \textbf{Go/no-go:} C2 delay under video load, shared vs own bearer & ½ day \\
+4 & Mission-runner integration, smoke missions & 1--2 days \\
+5 & (Optional) slice-aware scheduler patch & 2--3 days \\
+6 & Freeze, campaign & $\approx$3 days \\
+7 & Analysis and figures & 1 day \\ \bottomrule
+\end{tabularx}
+About 4--5 working days before the campaign (7--8 with the scheduler patch).
+
+\section*{6. Risks}
+\begin{itemize}
+  \item Four sessions per OAI UE may be unstable (fallback: two sessions).
+  \item Priority orders traffic inside the robot's grant; it does not add capacity.
+  \item 5QI 82 may be rejected (fallback: 5QI 80).
+  \item The RLC buffer cap applies per bearer: total buffering may grow; check this in phase 3.
+  \item PC hardware crashes: check before the campaign.
+\end{itemize}
+
+\section*{7. Decisions needed}
+\begin{enumerate}
+  \item LiDAR and thermal on their own slice, or with C2?
+  \item Core + priority only, or also the scheduler patch?
+  \item 180 missions or the minimal 40?
+  \item AI-Full only, or also B2?
+  \item Revised TNSM paper, or thesis chapter plus a separate paper?
+\end{enumerate}
+\end{document}

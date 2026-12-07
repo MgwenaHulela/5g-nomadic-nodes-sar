@@ -1,0 +1,271 @@
+%% Chapter 1. Draft 4, 27 Nov 2026: aligned with the approved proposal
+%% (thesis/proposal/MSc_proposal_2026.pdf: title, aim, RQ1-RQ5 wording, hypothesis, C1-C5),
+%% keeping the user's framing (27 Nov): nomadic node first, AI as the optimisation add-on;
+%% CU/DU split as a thread; NR-U (RQ5, C4) left out of this draft and kept as a comment.
+%% Numbers: published SATNAC 2026 paper (as quoted in the NOMS paper). No j1 numbers yet.
+\chapter{Introduction}\label{ch:intro}
+
+\section{Background}\label{sec:intro-background}
+Reliable communication is a prerequisite for disaster response. When an
+earthquake, flood or building collapse strikes, the cellular network is often
+the first casualty: base stations are damaged, backhaul links are cut, power
+fails and what capacity remains is overwhelmed by emergency
+traffic~\cite{murphy2014disaster}. Search-and-rescue (SAR) teams increasingly
+send ground robots into spaces that are too dangerous for people, such as
+collapsed buildings, dense forest and flooded streets. These robots depend on a
+network. An operator sends command-and-control (C2) messages, the robots return
+telemetry, and their cameras and sensors stream video, thermal images and LiDAR
+so that the team can see what the robots see. When the network fails, a robot
+either stops or continues blind.
+
+A fifth-generation (5G) cell can be brought to the robots instead of waiting
+for the terrestrial network to recover. Recent work couples multi-robot SAR
+systems with deployable 5G standalone networks~\cite{bravoarrabal2026sar,pilvik2026deployable}.
+Mounting the base station on an unmanned aerial vehicle (UAV) goes one step
+further: the cell can be deployed within minutes, it sees the ground from
+above, and it can move with the team as the search
+progresses~\cite{mozaffari2019tutorial,banafaa2024survey}. This dissertation
+calls such a base station a \emph{5G nomadic node}: a radio access network
+(RAN) node that is not tied to a fixed site, but is carried to where service is
+needed and repositioned while it is in use.
+
+A UAV can carry only a limited payload and power supply, so the node does not
+have to fly as one piece. 5G allows the base station (gNB) to be split into a
+\emph{central unit} (CU), which runs the higher protocol layers, and a
+\emph{distributed unit} (DU), which runs the lower layers and the radio,
+connected by the F1 interface over a \emph{midhaul} link
+\todo{cite 3GPP TS 38.401 and TS 38.473 (proposal refs [62], [63])}. In this
+work the DU flies on the UAV, while the CU and the 5G core stay at a ground
+station~\cite{mundlamuri2023iab,duboc2026lightweight}. The split keeps the
+airborne part small enough for embedded hardware, and it is used throughout:
+in the emulation platform of Part~I and in the hardware node of Part~II.
+
+\section{Problem Statement}\label{sec:intro-problem}
+A nomadic node raises a question that a fixed base station never faces: where
+should it be, and should it move at all? The literature usually treats this as
+a radio problem, solved by optimising coverage probability, received power or
+throughput under an analytical or learned propagation
+model~\cite{alhourani2014modeling,fu2024joint,lyu2024sdl,romero2024radiomaps}.
+For a UAV-mounted node serving SAR robots, four difficulties remain.
+
+\begin{enumerate}
+\item \textbf{Robots sit close to the ground.} Standard channel models such as
+3GPP TR~38.901~\cite{3gpp38901} assume user equipment at pedestrian height,
+about $1.5$\,m. SAR robots carry their antennas well below one metre, close to
+rubble, walls and uneven ground, where obstruction and shadowing differ from
+what the standard models capture.
+
+\item \textbf{The node has two links to keep.} With the DU on the UAV and the
+CU on the ground, the UAV must keep both the access links to the robots and
+the midhaul link back to the ground station. A position that is good for the
+robots can be bad for the midhaul, and if the midhaul fails the whole cell
+fails. This joint access--midhaul positioning problem has not been formulated
+in the existing literature.
+
+\item \textbf{Whether moving helps depends on the terrain.} In our earlier
+study~\cite{makhubela2026satnac}, moving the node raised the weaker robot's C2
+availability from $56.5\%$ to $88.7\%$ in open terrain, but lowered the average
+in forest from $96.2\%$ to $74.2\%$. A placement rule that works in one terrain
+can hurt in another.
+
+\item \textbf{Coverage is not service.} A robot can hold a radio link while its
+C2 arrives late, its telemetry is stale or its video is starved, and an
+average over the team can hide one robot that has been cut off for minutes.
+Scheduling, retransmissions, queueing and re-attachment in the protocol stack
+decide how long such an outage lasts, and they are absent from analytical
+evaluations.
+\end{enumerate}
+
+This dissertation therefore addresses the problem of providing reliable,
+geometry-aware connectivity to ground robots in post-disaster environments
+with a UAV-mounted 5G nomadic node built on a CU/DU split. It first
+establishes, through a real 5G protocol stack, how the node's placement and
+the terrain jointly affect the access and midhaul links and the service the
+robots receive, and where conventional placement fails. It then adds an
+artificial intelligence (AI) layer that optimises the node's position from
+network measurements alone, without a terrain map, and measures what that
+layer adds. The key results are to be validated on hardware.
+
+\section{Research Aim}\label{sec:intro-aim}
+The aim of this research is to design, model and validate an AI-assisted,
+geometry-aware UAV-mounted 5G nomadic node for multi-robot SAR operations,
+built on a CU/DU split architecture, and to validate it through a
+simulation-to-hardware comparison using open-source 5G software and USRP
+software-defined radio hardware.
+\todo{Aim updated from the proposal: ``deterministic positioning'' became
+AI-assisted positioning, and NR-U is deferred. Confirm with the supervisor.}
+
+\section{Research Questions}\label{sec:intro-rq}
+The research questions are those of the approved proposal. RQ1--RQ3 are
+answered in simulation in Part~I and RQ4 in Part~II.
+% RQ5 returns as an exploratory question once the NR-U study (Ch. ch:nru) is run (user, 27 Nov 2026). Proposal wording:
+% RQ5: How do licensed 5G New Radio and unlicensed New Radio Unlicensed operating modes
+%      compare for temporary multi-robot search-and-rescue communication in terms of
+%      coverage, throughput, latency, reliability, and coexistence behaviour?
+
+\begin{description}
+\item[RQ1.] How can a UAV-mounted 5G nomadic node be positioned to maximise
+wireless connectivity for multiple robotic user equipment operating in a
+search-and-rescue environment?
+\item[RQ2.] How do near-ground robotic user equipment propagation conditions
+vary across representative search-and-rescue terrains, including open-field,
+urban-rubble, and collapsed or corridor-like environments?
+\item[RQ3.] How does a UAV-assisted 5G nomadic node perform compared with
+fixed or static deployment baselines in terms of coverage, throughput,
+latency, reliability, and packet loss?
+\item[RQ4.] To what extent do simulation-based performance predictions align
+with hardware-based measurements when the proposed framework is implemented
+using OpenAirInterface, Open5GS, and USRP software-defined radio hardware?
+\end{description}
+
+The dissertation answers them in the order the work proceeded:
+RQ2 and RQ3 first (how terrain shapes the links, and whether a moving node beats
+a static one, Chapter~\ref{ch:results1}); then RQ1, where the shortcomings of
+conventional placement motivate the AI layer (Chapters~\ref{ch:ai}
+and~\ref{ch:results2}); and RQ4 on hardware (Part~II).
+
+\section{Research Hypothesis}\label{sec:intro-hypothesis}
+A UAV-mounted 5G nomadic node whose position jointly accounts for the quality
+of the access links to the ground robots and of the midhaul link to a
+ground-based CU will achieve significantly higher communication reliability
+and service for the robot team than static or fixed-hover deployment
+baselines in the representative SAR terrains studied.
+\todo{The proposal's hypothesis named a deterministic multi-objective strategy
+and ``all three'' terrains; here the positioning is AI-assisted and six
+conditions are tested. Chapter~\ref{ch:discussion} reports where the
+hypothesis holds and where it does not.}
+
+\section{Objectives}\label{sec:intro-objectives}
+\begin{enumerate}
+\item Build an end-to-end emulation platform in which a real CU/DU-split 5G
+protocol stack, a flown UAV, terrain geometry and the traffic of a SAR robot
+team run together.
+\item Model the access channel, including near-ground and terrain effects, and
+the midhaul from the terrain geometry, and couple the models to the running
+stack.
+\item Define a team-level service metric that captures whether all robots can
+do their duties at once.
+\item Compare a static node with conventional moving deployments across
+terrains, to find where moving helps, how it fails, and what a fixed rule
+cannot do.
+\item Add a terrain-blind AI layer that positions the node from network
+measurements while respecting the midhaul, and measure what it adds over the
+conventional deployments, against an upper-bound oracle, and in a terrain
+held out of training.
+\item Build a hardware nomadic node and validate the key simulation results
+with it.
+\end{enumerate}
+
+\section{Approach}\label{sec:intro-approach}
+\emph{Part~I, simulation.} The work uses protocol-in-the-loop emulation. The
+5G stack is not simulated: the OpenAirInterface (OAI) gNB and user
+equipment~\cite{nikaein2014oai} and the Open5GS core~\cite{open5gs} run as real
+software, with the gNB split into a CU on the ground and a DU on the UAV. Only
+the radio channel is emulated, from models evaluated on the geometry of Gazebo
+worlds~\cite{gazebo}, and the UAV is flown by the PX4
+autopilot~\cite{meier2015px4}. Every packet the robots send crosses the
+emulated air interface and the modelled midhaul. The first experiments compare
+a static node with conventional moving deployments; their results show where a
+fixed rule fails and motivate the AI layer, which is trained on emulated
+missions, frozen, and evaluated on new missions with the same robot paths and
+random seeds as the baselines.
+
+\emph{Part~II, hardware.} The node is built from the same CU/DU-split stack on
+embedded computers with USRP software-defined radios, mounted on a UAV, and the
+key simulation results are repeated in the field. The split already runs on
+hardware: an OAI DU on a Raspberry Pi~5 with a USRP B210, connected over F1 to
+its CU, puts a cell on air to which a user equipment attaches.
+\todo{Check this description, add the CU host, note the real-time limit at
+full bandwidth, and give the timeline of the hardware phase (2027).}
+
+\section{Changes Since the Proposal}\label{sec:intro-changes}
+The work kept the proposal's problem, aim and research questions, but several
+methods changed as the work progressed. Table~\ref{tab:changes} lists them.
+
+\begin{table}[ht]
+\caption{Changes from the approved proposal}\label{tab:changes}
+\centering\small
+\begin{tabular}{@{}p{0.27\textwidth}p{0.30\textwidth}p{0.36\textwidth}@{}}
+\toprule
+Item & Proposal & This dissertation \\
+\midrule
+Positioning method & Deterministic multi-objective score; PPO reinforcement learning (abstract) & Conventional baselines, then a supervised, terrain-blind link-failure forecaster that drives the UAV (AI layer) \\
+Network simulation & Gazebo with ns-3 / 5G-LENA & Gazebo with the real OAI/Open5GS stack over an emulated radio (protocol in the loop) \\
+Robots as IAB relays & Robots may act as IAB relay nodes & Not used by design: the backhaul is a CU/DU split with an F1 midhaul, and the robots stay ordinary 5G devices \\
+Spectrum (NR vs NR-U) & RQ5, Contribution 4 & An additional study in emulation, with modelled LBT and moving Wi-Fi devices (Chapter~\ref{ch:nru}); real coexistence on SDR in Part~II \\
+Terrains & Open field, urban rubble, collapsed/corridor & Rural, hilly, forest, urban, and damaged urban with rubble loss of 0 and 30\,dB (plus 10 and 20\,dB in a rubble sweep) \\
+Service metric & SINR, throughput, latency, coverage, energy & Adds duty-readiness, a team-level service metric \\
+\bottomrule
+\end{tabular}
+\end{table}
+\todo{Confirm each row with the supervisor; justify each change in one sentence.}
+
+\section{Scope and Limitations}\label{sec:intro-scope}
+\begin{itemize}
+\item All results in Part~I come from emulation; they are hypotheses for
+Part~II to test.
+\item The radio channel follows standard models (3GPP TR~38.901~\cite{3gpp38901}
+and ITU-R recommendations~\cite{itup526,itup833}) evaluated on simplified world
+geometry, with added rubble loss and a configurable robot antenna height.
+Chapter~\ref{ch:channel} lists what these models leave out.
+\item The team is four ground robots whose paths are fixed by their task; only
+the aerial node moves.
+\item The AI layer is a supervised forecaster that drives the node's position.
+It is an add-on to a working nomadic node: it does not use reinforcement
+learning and does not control the radio's scheduling or power.
+\end{itemize}
+
+\section{Contributions}\label{sec:intro-contrib}
+The contributions follow those planned in the proposal.
+\begin{enumerate}
+\item \textbf{Near-ground, terrain-aware access-channel modelling} for
+UAV-to-robot links: standard air-to-ground models evaluated on the terrain
+geometry with fading, rubble loss and robot antenna height, coupled to the
+running 5G stack (proposal C1; Chapter~\ref{ch:channel}).
+\todo{The proposal promised new terrain-specific path-loss models; state
+honestly that this work evaluates and extends standard models rather than
+deriving new ones from measurements.}
+\item \textbf{The joint access--midhaul positioning problem under a CU/DU
+split}, formulated and evaluated on an end-to-end emulation platform in which
+OAI, Open5GS, PX4 and Gazebo run in one closed loop, with duty-readiness as a
+team-level service metric (proposal C2; Chapters~\ref{ch:testbed},
+\ref{ch:method} and~\ref{ch:results1}).
+\item \textbf{An AI layer for nomadic node positioning}: a terrain-blind
+forecaster of link failures that moves the node to prevent them while
+protecting the midhaul, evaluated against conventional placement, an
+upper-bound oracle, and in a terrain held out of training
+(Chapters~\ref{ch:ai} and~\ref{ch:results2}). \todo{One-sentence result from
+the 10-seed analysis.}
+\item \textbf{A structured dataset} of missions, positions, per-robot link
+quality, service and midhaul quality across terrains and policies (proposal
+C3). \todo{Decide whether and where to release it.}
+\item \textbf{Simulation-to-hardware validation} with OAI, Open5GS and USRP
+hardware (proposal C5; Part~II). \todo{2027.}
+\end{enumerate}
+% Proposal C4 (NR vs NR-U comparison) is deferred with RQ5.
+
+\section{Publications}\label{sec:intro-pubs}
+\begin{itemize}
+\item I.~Makhubela, J.~Mwangama, T.~Nemaangani and P.~Sachan, ``Terrain-Aware
+Positioning of UAV-Mounted Nomadic 5G Nodes for Search-and-Rescue Robotics,''
+in \emph{Proc. SATNAC}, 2026~\cite{makhubela2026satnac}.
+\item I.~Makhubela and J.~Mwangama, ``Beyond Coverage: End-to-End 5G Emulation
+and Service Assurance for UAV-Assisted Multi-Robot Search and Rescue,''
+submitted to IEEE/IFIP NOMS 2027. \todo{Update with the decision.}
+\item Journal paper on AI-assisted positioning, in preparation.
+\todo{Target journal.}
+\end{itemize}
+
+\section{Dissertation Outline}\label{sec:intro-outline}
+Chapter~\ref{ch:background} reviews the background. \emph{Part~I} reports the
+simulation work: the emulation platform (Chapter~\ref{ch:testbed}), its
+channel, terrain and midhaul models (Chapter~\ref{ch:channel}), and the
+experimental method (Chapter~\ref{ch:method}). Chapter~\ref{ch:results1}
+compares static and moving nomadic nodes and shows what a fixed placement rule
+cannot do; Chapter~\ref{ch:ai} presents the AI layer designed in response, and
+Chapter~\ref{ch:results2} measures what it adds. Chapter~\ref{ch:discussion}
+discusses the simulation results against the hypothesis. \emph{Part~II}
+reports the hardware validation: the hardware node (Chapter~\ref{ch:hw-node}),
+the field trials (Chapter~\ref{ch:hw-val}) and the comparison between
+simulation and hardware (Chapter~\ref{ch:sim-hw}). Chapter~\ref{ch:conclusion}
+answers the research questions and outlines future work.

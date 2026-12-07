@@ -1,0 +1,22 @@
+\section{Discussion and Limitations}\label{sec:discussion}
+
+\todo{Interpretation of the results.}
+
+\textit{Threats to validity.} The radio is emulated. Its UE holds a cell far
+below the level at which it can re-acquire one, and it buffers without the
+bound a fielded modem applies; our results depend on the link-budget
+mapping, the sync assist and the buffer cap of Section~\ref{sec:calib}.
+Several link-budget values remain to be confirmed \verify. The oracle is
+scored by the same channel model that it knows, so it bounds placement
+under this model, not in the field. TR~38.901 UMa and UMi are applied with
+the UAV above their nominal base-station heights. The missions are
+synthetic, a single UAV serves the team, and the robots do not adapt to the
+network.
+
+\textit{Artifacts.} The platform is released as open source at
+\url{https://github.com/MgwenaHulela/5g-nomadic-nodes-sar}: the OAI
+patches (RF-simulator fading, UE buffer cap), the channel bridge and 3GPP
+worlds, the mission runner and robot traffic, the placement policies and the
+analysis scripts that produce every table and figure in this paper. The run
+logs are available from the authors. \todo{Confirm what is released and
+whether the logs go to a data repository (e.g.\ Zenodo).}

@@ -127,12 +127,17 @@ def serve(world):
     {name: [x,y,z]}}; reply: {"target": [x,y,z], "score": ..., "n": .., "s": ..}."""
     import json
     from pathlib import Path
+    # stdout is the JSON protocol; g3_channel prints a status line on construction
+    # (UE antenna/rubble, added 25 Nov for E5), which the runner read as the reply
+    # and crashed on (every j1 oracle run, found 29 Nov). Send all other prints to
+    # stderr and write replies to the saved stdout only.
+    proto, sys.stdout = sys.stdout, sys.stderr
     from g3_channel import G3Channel
     import midhaul as mh
     ground = G3Channel(world, seed=0).geom.ground
     meta = json.loads((Path(HERE).parents[1] / "worlds/g3" / world[7:] / "world_meta.json").read_text())
     o = Oracle(world, ground, mh.gs_position(world, ground), meta["size_m"] / 2)
-    print(json.dumps({"ready": True}), flush=True)
+    print(json.dumps({"ready": True}), file=proto, flush=True)
     for line in sys.stdin:
         try:
             req = json.loads(line)
@@ -143,7 +148,11 @@ def serve(world):
                    "n": o.n_cand, "s": round(o.last_eval_s, 2)}
         except Exception as e:                                  # noqa: BLE001
             out = {"error": repr(e)}
-        print(json.dumps(out), flush=True)
+        # numpy scalars (e.g. the served count when the channel returns numpy
+        # floats) are not JSON-serialisable; the failed reply killed the runner's
+        # UAV loop mid-mission in 16 fixed j1 runs (found 29 Nov 23:15)
+        print(json.dumps(out, default=lambda o: o.item() if hasattr(o, "item") else str(o)),
+              file=proto, flush=True)
 
 
 if __name__ == "__main__":

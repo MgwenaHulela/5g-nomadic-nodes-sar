@@ -61,3 +61,26 @@ worlds/g3/*/terrain.obj
 worlds/g3/*/ground_grid.npy
 models/sar_tree_*/
 models/sar_fuel_*/
+
+# Local backup copies (kept on disk, never committed)
+.bak_*/
+*.bak_*
+.*.bak_*
+paper/journal/results.bak_*/
+paper/journal/tnsm_v3.bak_*/
+
+# LaTeX build files
+*.aux
+*.bbl
+*.blg
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.build.log
+docs/slicing_plan_pdf/*.log
+paper/**/main.log
+paper/**/ai_report.log
+thesis/**/*.log
+*.bak

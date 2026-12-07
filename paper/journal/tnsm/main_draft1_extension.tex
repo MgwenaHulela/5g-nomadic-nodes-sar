@@ -1,0 +1,606 @@
+\documentclass[journal]{IEEEtran}
+% IEEE Transactions on Network and Service Management (TNSM) -- journal extension of the
+% NOMS 2027 paper (makhubela2027noms). Draft 1, 30 Nov 2026.
+% Rules (as for the NOMS paper): every number comes from paper/journal/results/
+% (journal_analyse.py, journal_traditional.py; quoted values collected in
+% journal_numbers_for_paper.txt); gaps are \todo{...}; unchecked references carry
+% verify_note in refs.bib. TNSM: 10 pages free (two-column, incl. refs and bios),
+% abstract 75-200 words, keywords, related-work section, prior paper cited and
+% the differences stated in the paper.
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{multirow}
+\graphicspath{{figs/}}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\verify}{\textcolor{red}{[VERIFY]}}
+\newcommand{\Rall}{R_{\mathrm{all}}}
+
+\begin{document}
+\title{Learning Where to Fly a Split-RAN 5G Cell:\\ Terrain-Blind, Service-Driven Placement of a UAV Distributed Unit for Search-and-Rescue Robot Teams}
+
+\author{Innocent~Makhubela and Joyce~Mwangama%
+\thanks{The authors are with the Department of Electrical Engineering, University of Cape Town, Cape Town, South Africa (e-mail: mkhinn011@myuct.ac.za; joyce.mwangama@uct.ac.za).}%
+\thanks{\todo{Confirm the author list and order, funding acknowledgement and ORCIDs (TNSM requires an ORCID for every author).}}}
+
+\maketitle
+
+\begin{abstract}
+A UAV can bring a 5G cell to a search-and-rescue robot team, but where the
+cell should fly is decided without a map of the site, and a split radio
+access network adds a midhaul that must survive the flight. We treat
+placement as a closed-loop service-management function: a terrain-blind
+controller predicts, from measured radio and service indicators only, whether
+each robot will meet all of its service requirements 20\,s ahead, corrects
+the prediction online, and keeps the measured midhaul above a margin. We
+evaluate it in 460 twenty-minute missions on an emulated end-to-end platform
+(OpenAirInterface CU/DU, Open5GS, PX4, Gazebo) with a frozen model, fresh
+paired seeds and pre-registered contrasts. Against centroid following with
+the same midhaul protection, it raises the time in which all four robots are
+ready by 28.0, 25.1 and 20.3 percentage points in forest, hilly and urban
+terrain, reaches 68--87\% of a map-aware oracle's gain, keeps about half or
+more of its gain on a terrain withheld from training, and nearly removes
+midhaul degradation. Heavy rubble defeats every placement.
+\end{abstract}
+
+\begin{IEEEkeywords}
+5G, service assurance, closed-loop network management, UAV, CU/DU split,
+midhaul, machine learning, search and rescue, OpenAirInterface
+\end{IEEEkeywords}
+
+%% ============================================================== I
+\section{Introduction}\label{sec:intro}
+\IEEEPARstart{D}{isasters} damage or overload terrestrial networks precisely when
+rescue teams need them~\cite{murphy2014disaster}. Robots used in search and
+rescue (SAR) depend on the network for command and control (C2), telemetry,
+and sensor and video streams, and multi-robot SAR systems are now being
+co-designed with deployable 5G standalone networks~\cite{bravoarrabal2026sar}.
+A UAV that carries a 5G cell can bring coverage to the team and move with
+it~\cite{mozaffari2019tutorial,banafaa2024survey}. Carrying only the
+distributed unit (DU) and keeping the central unit (CU) and core on the ground
+saves payload and power~\cite{mundlamuri2023iab,duboc2026lightweight}, but
+creates a midhaul (F1) link that carries every robot's traffic.
+
+For the operator of such a cell, the UAV's position is the main control
+variable, and choosing it is a network-management problem with three
+difficulties. First, the objective is a \emph{service} objective: a rescue
+team needs all robots to be able to do their duties at the same time, not a
+high mean signal. Second, the site is unknown: in a disaster the map is
+missing or outdated, so placement methods that rely on radio maps or
+site-specific propagation
+models~\cite{romero2024radiomaps,lyu2024sdl,wang2024fastonline} are not
+available. Third, the split RAN makes the cell fragile: a position that serves
+the robots well can break the midhaul and with it the whole cell.
+
+In earlier work we showed that the value of moving a monolithic aerial gNB
+depends on the terrain~\cite{makhubela2026satnac}. In our conference
+paper~\cite{makhubela2027noms} we built an end-to-end
+emulation platform for this setting, defined \emph{duty-readiness}, a
+team-level service metric, and compared two rules that need no model of the
+site, hovering and centroid following. Neither was safe: following helped
+under foliage and building obstruction, but stranded robots in open terrain
+and once lost the midhaul and the whole team. That paper ended with the
+question this one answers: \emph{can a placement controller that sees only
+what a deployed system can measure deliver better team-level service, and how
+close does it come to one that knows the site?}
+
+\emph{Contributions.} This paper extends~\cite{makhubela2027noms} as follows
+(Table~\ref{tab:delta}):
+\begin{enumerate}
+\item A \emph{terrain-blind, service-driven placement loop} for an aerial
+split-RAN cell (Section~\ref{sec:loop}). A gradient-boosted model predicts
+each robot's duty-readiness 20\,s ahead for candidate UAV positions from
+geometry and measured MAC and service indicators; a Gaussian-process
+correction learns the model's error during the mission; and a
+measured-midhaul guard keeps the F1 link above a margin. No terrain, map,
+path loss or line-of-sight information is used.
+\item A \emph{pre-registered, frozen evaluation} of 460 missions (153\,h)
+on the end-to-end platform: 10 fresh paired seeds per condition, code and
+model hashed before the campaign, and the primary contrast fixed in advance
+(Section~\ref{sec:design}). It isolates what learning adds beyond midhaul
+protection by comparing against a new baseline, centroid following with the
+same midhaul guard.
+\item \emph{Evidence on generality and limits}: performance on a terrain
+withheld from training, distance to a map-aware oracle, a rubble sweep from 0
+to 30\,dB, and robot antenna height (Section~\ref{sec:results}).
+\item \emph{Transport-aware insights} for managing aerial split-RAN cells:
+the learned loop nearly removes midhaul degradation as a side effect of
+maximising team service, whereas protecting the midhaul alone does not raise
+readiness (Sections~\ref{sec:results}--\ref{sec:discussion}).
+\end{enumerate}
+The data and analysis scripts are released with the paper
+\todo{data availability: repository and DOI}. All results come from
+emulation; field validation is future work.
+
+\begin{table}[t]
+\caption{This Paper Versus the Conference Version~\cite{makhubela2027noms}}
+\label{tab:delta}
+\centering\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.2\columnwidth}p{0.33\columnwidth}p{0.43\columnwidth}@{}}
+\toprule
+ & Conference~\cite{makhubela2027noms} & This paper \\
+\midrule
+Placement & hover (B0), centroid (B1) & + B1 with midhaul guard (B2), learned loop (offline, online, held-out terrain), map-aware oracle \\
+Seeds & 5 paired & 10 fresh paired, never used in training \\
+Conditions & 6 & 6 + rubble 10/20\,dB + antenna 0.15/1.0\,m \\
+Missions & 60 (20\,h) & 460 (153\,h), frozen code and model \\
+Metrics & readiness, outages, midhaul & + KPIs (loss, delay, throughput), compute cost \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%% ============================================================== II
+\section{Related Work}\label{sec:related}
+\emph{Aerial base-station placement.} Placement has been studied with
+elevation-dependent LoS models~\cite{alhourani2014modeling}, as an
+optimisation of position, power and
+number~\cite{boryaliniz2016efficient,kalantari2016number,wu2018common}, and
+with learning: game-theoretic deep reinforcement learning for several UAV
+base stations~\cite{fu2024joint}, site-specific learned emulators and
+connectivity maps~\cite{lyu2024sdl,wang2024fastonline}, and radio-map-based
+placement under backhaul and no-fly constraints~\cite{romero2024radiomaps}.
+SkyRAN placed an LTE aerial base station from measurements with throughput as
+the objective~\cite{chakraborty2018skyran}, and hierarchical O-RAN control
+of a tethered UAV-gNB has been proposed with per-slice requirements in
+ray-traced simulation~\cite{mohammadhosseini2026place}. These works optimise
+radio-level or per-flow objectives, and most assume a known site or a radio
+map. Ours optimises a team-level service objective without site knowledge,
+and is evaluated through a running split-RAN stack.
+
+\emph{Backhaul and transport.} The backhaul limits UAV-aided emergency
+networks~\cite{castellanos2019backhaul}, and relay placement has been
+optimised for public-safety video~\cite{khan2024publicsafety}. Aerial OAI
+DUs with a terrestrial CU have been demonstrated for integrated access and
+backhaul~\cite{mundlamuri2023iab} and on commodity ARM
+boards~\cite{duboc2026lightweight}. We add a measured-midhaul guard to the
+placement loop and quantify how placement policies stress the F1 link.
+
+\emph{Networks for SAR robots.} Multi-robot SAR systems have been co-designed
+with 5G edge networks~\cite{bravoarrabal2026sar}, robots and 5G resources
+have been orchestrated jointly for energy~\cite{groshev2025energy}, and SAR
+missions have been planned around cellular
+coverage~\cite{romero2024cellular}. These adapt the robots or the network's
+resources; we keep the robots' task fixed and move the cell.
+
+\emph{Closed-loop, data-driven management.} Zero-touch and O-RAN frameworks
+place learned control loops inside the network~\cite{coronado2022zsm,polese2023oran}.
+Our loop is an instance of such a function for a mobile cell: it observes
+service KPIs, predicts their evolution under candidate actions, and acts
+under a transport constraint. Testbeds such as AERPAW~\cite{moore2024aerpaw}
+and OAI-based digital twins~\cite{iye2025owdt} support aerial experiments;
+our platform couples flight, terrain, a CU/DU stack and SAR traffic in one
+closed loop~\cite{makhubela2027noms}.
+
+%% ============================================================== III
+\section{System, Service and Problem}\label{sec:system}
+\subsection{Platform}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_system}
+\caption{System. The DU flies on the UAV; the CU, the 5G core and mission
+control stay at a ground station behind a midhaul radio. All robot traffic
+crosses an access link and the midhaul.}\label{fig:system}
+\end{figure}
+The platform is that of~\cite{makhubela2027noms}, summarised here
+(Fig.~\ref{fig:system}). Four ground robots are served by one 5G NR cell whose
+OpenAirInterface (OAI) DU flies on a PX4 x500
+quadrotor~\cite{nikaein2014oai,meier2015px4}; the CU and Open5GS
+core~\cite{open5gs} form a ground station. The cell uses band n78 at
+3319.68\,MHz, 30\,kHz subcarrier spacing and 106 PRBs with a 5\,ms TDD
+pattern. Four OAI UEs connect through the OAI RF simulator, so the physical
+layer, scheduling, HARQ, RLC and PDCP execute. Robots, UAV and terrain run in
+Gazebo~\cite{gazebo}.
+
+A channel bridge computes, every 0.5\,s, the large-scale loss of each access
+link from 3GPP TR~38.901~\cite{3gpp38901} scenario models, with LoS decided
+by the world geometry, ITU-R P.526 terrain diffraction~\cite{itup526},
+outdoor-to-indoor loss with a rubble term $L_{\mathrm{rub}}$, ITU-R P.833
+vegetation loss~\cite{itup833} and correlated shadowing, and applies it with
+Rician or Rayleigh fading to the emulated radio. Blockage, diffraction and
+vegetation are traced from the UAV to the robot's antenna, 0.3\,m above
+ground by default. The F1 midhaul is a modelled 5.8\,GHz point-to-point link
+whose SNR selects an IEEE 802.11ac MCS~\cite{ieee80211ac} and sets its
+capacity and loss; F1 and MAVLink cross it. The mapping onto the emulated
+radio, the UE re-synchronisation assist, the watchdog and the RLC buffer cap
+are as in~\cite{makhubela2027noms} and apply to every mission.
+
+\subsection{Traffic and Duty-Readiness}
+Each robot carries 100\,Hz C2, 10\,Hz telemetry, LiDAR and thermal streams,
+and adaptive uplink video replayed from real drone rescue
+footage~\cite{cafarelli2022mobdrone}. Robot $i$ is \emph{duty-ready} in
+second $t$, $r_i(t)=1$, if its C2 delivery is at least 99.9\% with p95 delay
+at most 50\,ms, its telemetry age is at most 1\,s, LiDAR and thermal delivery
+are at least 95\%, and video goodput is at least 0.48\,Mb/s with at least
+95\% of frames delivered~\cite{makhubela2027noms}. The team metric is
+\begin{equation}\label{eq:rall}
+\Rall=\frac{1}{T}\sum_{t=1}^{T}\prod_{i=1}^{N}r_i(t),
+\end{equation}
+the share of time in which \emph{all} $N=4$ robots are ready. We also report
+the worst robot's ready share, the longest outage of any robot, the time the
+midhaul SNR spends below $\gamma_{\min}=18$\,dB (13\,dB above the lowest
+MCS), and conventional KPIs.
+
+\subsection{Placement as a Management Problem}
+Let $\mathbf{u}_t$ be the UAV position. Every $\Delta=15$\,s the manager
+chooses a target $\mathbf{u}^\star$ from a candidate set $\mathcal{C}_t$ to
+maximise future team service subject to the midhaul,
+\begin{equation}\label{eq:problem}
+\max_{\mathbf{u}\in\mathcal{C}_t}\ \mathbb{E}\Bigl[\textstyle\prod_i r_i(t+H)\,\Big|\,\mathbf{u},\mathcal{I}_t\Bigr]
+\ \ \text{s.t.}\ \ \gamma_{\mathrm{mh}}(\mathbf{u})\ge\gamma_{\min},
+\end{equation}
+where $\mathcal{I}_t$ is the information available at $t$ and $H=20$\,s.
+\emph{Terrain-blind} means that $\mathcal{I}_t$ contains only what a deployed
+system can measure: GPS positions of the UAV, robots and ground station, each
+robot's MAC indicators reported by the DU, each robot's service indicators,
+and the measured midhaul SNR. It excludes path loss, LoS state, building and
+terrain geometry, and the identity of the world; the feature code rejects any
+such input.
+
+%% ============================================================== IV
+\section{Terrain-Blind Placement Loop}\label{sec:loop}
+\subsection{Readiness Model}
+A sample describes robot $i$ at time $t$ and a UAV position $\mathbf{u}'$; its
+label is $r_i(t+H)$ when the UAV is at $\mathbf{u}'$. The 19 features are the
+horizontal distance, 3-D distance and elevation angle from the UAV to the robot
+at the current and at the candidate position, the candidate's height above the
+robot, the robot's MAC indicators (uplink SNR, BLER and MCS, CQI, power
+headroom, retransmission share), and its service indicators (C2 delivery,
+end-to-end and downlink p95 delay, telemetry age, video rate, and whether it is
+ready now). The model $f_\theta$ is a LightGBM classifier~\cite{ke2017lightgbm}
+(300 trees, learning rate 0.05, 31 leaves, at least 50 samples per leaf,
+feature subsampling 0.8, no row bagging, no class weighting), used without
+tuning. The label is the robot's readiness flag 20\,s after the sample, and
+the candidate position is where the UAV actually was at that time. It is trained on 40
+exploration missions in which the UAV visited positions around the team on a
+fixed schedule: 185\,600 robot-seconds, 66.3\% of them ready. Exploration
+seeds are disjoint from the evaluation seeds.
+
+\begin{table}[t]
+\caption{Readiness Prediction 20\,s Ahead on a Terrain Left Out of Training}\label{tab:model}
+\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{AUC} & \multicolumn{2}{c}{Brier} & AUC, \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Held-out terrain & Ready & Pers. & Model & Pers. & Model & ready now \\
+\midrule
+Rural          & 96.9\% & 0.560 & 0.595 & 0.054 & 0.039 & 0.554 \\
+Hilly          & 83.8\% & 0.777 & 0.834 & 0.120 & 0.090 & 0.616 \\
+Urban          & 77.9\% & 0.792 & 0.883 & 0.142 & 0.088 & 0.720 \\
+Damaged urban  & 48.9\% & 0.868 & 0.944 & 0.132 & 0.085 & 0.708 \\
+Forest         & 63.2\% & 0.811 & 0.926 & 0.174 & 0.095 & 0.801 \\
+\bottomrule
+\multicolumn{7}{@{}l}{\footnotesize Pers.: persistence (ready now $\Rightarrow$ ready in 20\,s).}
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:model} trains on four terrains and tests on the fifth. The
+model beats persistence on every terrain in AUC and Brier score. Most of its
+skill comes from the robot's own measurements; among robots that are ready
+now, where the UAV's position can prevent a failure, the AUC is 0.55--0.80,
+highest in forest and urban terrain.
+
+\subsection{Decision Rule}
+$\mathcal{C}_t$ is a $7\times7$ grid of $\pm90$\,m in 30\,m steps around the
+team's GPS centroid at 30, 45, 60 and 80\,m above ground, plus the current
+position (197 candidates). Each candidate $\mathbf{u}$ is scored as
+\begin{equation}\label{eq:score}
+J(\mathbf{u}) = \bar{p}(\mathbf{u}) + \phi\,\min_i p_i(\mathbf{u})
+ + \mu_{\mathrm{GP}}(\mathbf{u}) + \kappa\,\sigma_{\mathrm{GP}}(\mathbf{u})
+ - \lambda\,\|\mathbf{u}-\mathbf{u}_t\|,
+\end{equation}
+with $p_i=f_\theta(\cdot)$ the predicted readiness of robot $i$, $\bar{p}$ its
+mean over robots, $\phi=0.5$ a fairness weight on the worst robot, $\kappa=0.15$,
+and $\lambda=0.03$ per 100\,m. The UAV moves only if the best score exceeds that
+of staying by at least 0.03.
+
+\emph{Online correction.} A Gaussian process over the candidate's offset from
+the centroid and its height (kernel $0.1\,k_{\mathrm{RBF}}+0.02\,\delta$,
+length scales 60, 60 and 25\,m, fixed hyperparameters~\cite{rasmussen2006gp})
+is fitted to residuals $\bar{R}_k-\bar{p}(\mathbf{u}_k)$, where $\bar{R}_k$ is
+the fraction of robots observed ready from 5\,s after decision $k$ until the
+next decision. The variant without it is \emph{AI-Offline}; with it,
+\emph{AI-Full}.
+
+\emph{Midhaul guard.} A candidate is infeasible if the measured midhaul SNR,
+corrected by the free-space change to the candidate at 5.8\,GHz, falls below
+$\gamma_{\min}$, or if it lies within 40\,m of a position where the midhaul
+\emph{measured} below $\gamma_{\min}$ (the free-space estimate cannot see
+buildings). A measured SNR below $\gamma_{\min}$ sends the UAV back to the most
+recent position that measured at least 22\,dB.
+
+\subsection{Baselines and Oracle}
+\emph{B1} flies over the robots' GPS centroid at 40\,m above ground, as
+in~\cite{makhubela2027noms}. \emph{B2} is B1 under the same midhaul guard and
+feasibility rule as the learned loop, with nothing learned: it targets the
+centroid if feasible, otherwise the nearest feasible point on a 10\,m grid.
+AI versus B2 therefore isolates what learning adds beyond midhaul protection.
+\emph{AI-LOWO} is AI-Full with a model trained without any sample of the
+test world; the damaged conditions use the model trained without any urban
+data.
+
+The \emph{oracle} is a reference, not a deployable controller. Every 10\,s it
+evaluates candidates over each robot, over the centroid and on a 30\,m grid
+around the team at 40, 70 and 100\,m above ground with the platform's own
+channel model and world geometry (shadowing excluded); it discards candidates
+whose modelled midhaul SNR is below $\gamma_{\min}$, maximises the number of
+robots whose uplink loss is in the range where the emulated UE holds the link,
+breaks ties by the worst robot's loss and then by distance, and moves only for
+a real improvement. It knows the map but not the protocol stack's behaviour,
+so it is a map-aware reference rather than an upper bound.
+
+%% ============================================================== V
+\section{Experimental Design}\label{sec:design}
+\begin{table}[t]
+\caption{Experiments (20-min Missions; Seeds Paired Within a Condition)}\label{tab:exp}
+\centering\footnotesize\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}llp{0.38\columnwidth}r@{}}
+\toprule
+Exp. & Question & Conditions $\times$ policies $\times$ seeds & Runs \\
+\midrule
+E1 & Does learning help? & 6 $\times$ \{B1, B2, AI-Offline, AI-Full\} $\times$ 10 & 240 \\
+E2 & Unseen terrain? & 6 $\times$ AI-LOWO $\times$ 10 & 60 \\
+E3 & Rubble limit? & rubble 10, 20\,dB $\times$ \{B1, B2, AI-Off., AI-Full\} $\times$ 10 & 80 \\
+E4 & Distance to a map? & 6 $\times$ oracle $\times$ 10 & 60 \\
+E5 & Antenna height? & hilly $\times$ \{B2, AI-Full\} $\times$ \{0.15, 1.0\,m\} $\times$ 5 & 20 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\emph{Worlds.} Four Gazebo worlds give six conditions~\cite{makhubela2027noms}:
+rural farmland, hilly relief of about 126\,m, an urban town of 80 buildings,
+the urban town with the robots inside collapsed buildings at
+$L_{\mathrm{rub}}=0$ and 30\,dB (damaged), and a forest of about 4\,500
+trees. The robots sweep (rural, hilly, forest), patrol streets (urban) or
+visit collapsed buildings for 180\,s triage (damaged); paths, routes and
+shadowing derive from the run's seed.
+
+\emph{Campaign.} Table~\ref{tab:exp} lists the experiments: 460 missions of
+20\,min, run on two isolated copies of the stack. Seeds 1--10 of the campaign
+were never used for training or tuning, and missions with the same condition
+and seed see identical robot paths and shadowing. Before the campaign, the
+SHA-256 hashes of 69 files (policies, model, features, mission runner,
+channel and midhaul models, stack scripts, worlds, OAI binaries) were frozen;
+the workers refused to run if any changed. Two amendments were made, both to
+the oracle helper only, to fix protocol faults that stopped it from steering;
+all affected oracle missions were rerun.
+
+\emph{Validity.} A mission is valid if the stack came up, the mission exited
+normally with at least 90\% of its seconds logged, the channel bridge updated
+throughout, and the UAV control loop stayed alive. Missions that failed for
+platform reasons (start-up failures, two PX4 start failures, host crashes,
+the oracle faults) were excluded with the reason recorded and rerun under the
+same seed. All 460 missions in the analysis are valid.
+
+\emph{Statistics.} For each condition and contrast we take the per-seed paired
+difference and a 95\% percentile-bootstrap confidence interval of its mean
+(10\,000 resamples over the seed-level differences, fixed random seed); a
+difference is \emph{established} only if the interval excludes zero and at
+least five pairs exist. The primary contrast, fixed in advance, is AI-Full
+$-$ B2 in $\Rall$ per condition; all other contrasts and metrics are
+secondary and exploratory. No correction for multiple comparisons is applied
+\todo{Holm-corrected sign-flip permutation p-values for the primary family}.
+
+%% ============================================================== VI
+\section{Results}\label{sec:results}
+\begin{table*}[t]
+\caption{Team Readiness $\Rall$ (\%, Mean $\pm$ s.d. over 10 Seeds) and the Primary Contrast}\label{tab:main}
+\centering\footnotesize
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Condition & B1 & B2 & AI-Offline & AI-Full & AI-LOWO & Oracle & AI-Full $-$ B2 [95\% CI] \\
+\midrule
+Rural          & $88.8\pm3.5$  & $89.7\pm4.2$  & $91.6\pm2.2$  & $90.7\pm5.0$  & $92.3\pm2.7$  & $89.8\pm2.5$  & $+1.0$ [$-3.2$, $4.3$] \\
+Hilly          & $55.9\pm26.8$ & $56.6\pm27.2$ & $87.3\pm7.1$  & $81.7\pm12.2$ & $76.6\pm18.7$ & $88.2\pm5.5$  & $+25.1^{*}$ [$6.8$, $45.8$] \\
+Urban          & $29.9\pm7.6$  & $28.9\pm9.5$  & $49.5\pm15.9$ & $49.2\pm17.7$ & $40.3\pm20.3$ & $52.3\pm18.9$ & $+20.3^{*}$ [$8.4$, $31.0$] \\
+Forest         & $23.8\pm3.3$  & $21.8\pm9.0$  & $56.3\pm6.5$  & $49.8\pm8.8$  & $36.6\pm13.1$ & $63.2\pm16.5$ & $+28.0^{*}$ [$19.3$, $38.1$] \\
+Damaged, 0\,dB & $25.1\pm12.2$ & $28.2\pm13.8$ & $26.7\pm11.4$ & $30.0\pm14.8$ & $28.7\pm12.9$ & $20.2\pm9.4$  & $+1.8$ [$-5.5$, $9.3$] \\
+Damaged, 30\,dB& $7.6\pm1.7$   & $8.5\pm2.0$   & $7.9\pm1.9$   & $9.0\pm3.1$   & $8.4\pm3.2$   & $7.7\pm2.8$   & $+0.6$ [$-0.5$, $1.7$] \\
+\bottomrule
+\multicolumn{8}{@{}l}{\footnotesize $^{*}$\,95\% paired-bootstrap CI excludes zero. Differences use unrounded per-seed values.}
+\end{tabular}
+\end{table*}
+
+\subsection{Learning Raises Team Readiness Under Obstruction (E1)}
+Table~\ref{tab:main} gives $\Rall$ for every policy. The primary contrast is
+established in forest ($+28.0$\,pp), hilly ($+25.1$\,pp) and urban terrain
+($+20.3$\,pp); in forest the learned loop more than doubles the time in which
+the whole team is ready ($21.8\%\to49.8\%$). It is not established in rural
+terrain, where every policy keeps the team ready about 90\% of the time, nor
+in the damaged conditions. Against B1 the gains are similar ($+26.0$,
+$+25.9$ and $+19.3$\,pp, all established), while B2 $-$ B1 is not established
+in any of these three conditions: protecting the midhaul does not by itself
+raise readiness.
+
+The gains reach the robot that is worst off. In forest the worst robot's
+ready share rises from 27.0\% to 64.9\% ($+37.8$\,pp, CI $[27.9, 49.2]$)
+and the longest single-robot outage falls from 562 to 215\,s
+($-348$\,s, $[-544, -180]$); in hilly terrain the worst robot gains
+$+24.0$\,pp ($[6.3, 44.3]$) and the longest outage falls by 226\,s
+($[-433, -51]$). The fairness term in~(\ref{eq:score}) and the team-level
+objective direct the cell to the robot about to fail.
+
+\emph{Offline suffices.} AI-Offline is established as worse than AI-Full
+only at 30\,dB rubble, by 1.1\,pp; in forest it is better ($+6.5$\,pp for AI-Offline, CI of AI-Full
+$-$ AI-Offline $[-11.7, -1.5]$), and in hilly and urban terrain the two
+differ by less than the noise. The online correction adds exploration
+($\kappa\sigma_{\mathrm{GP}}$) and movement without a measurable benefit
+within a 20-min mission.
+
+\subsection{The Midhaul and Conventional KPIs}
+\begin{table}[t]
+\caption{Midhaul, Outage and Conventional KPIs (Means per Mission)}\label{tab:kpi}
+\centering\footnotesize\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+ & & B1 & B2 & AI-Full & Oracle \\
+\midrule
+\multirow{4}{*}{Hilly} & midhaul $<\gamma_{\min}$ (s) & 228.0 & 122.6 & 11.5 & 0.0 \\
+ & midhaul down (s)            & 164.2 & 33.2  & 2.7   & 0.0 \\
+ & C2 loss (\%)                & 19.2  & 7.1   & 2.7   & 0.5 \\
+ & UL throughput, team (Mb/s)  & 31.0  & 30.8  & 36.8  & 39.4 \\
+\midrule
+\multirow{3}{*}{Urban} & midhaul $<\gamma_{\min}$ (s) & 154.8 & 77.5 & 2.6 & 0.0 \\
+ & C2 p95 delay (ms)           & 109.8 & 110.3 & 94.3  & 94.6 \\
+ & UL throughput, team (Mb/s)  & 24.2  & 23.6  & 28.4  & 27.9 \\
+\midrule
+\multirow{3}{*}{Forest} & C2 loss (\%)               & 6.2   & 9.7   & 1.8   & 2.8 \\
+ & C2 p95 delay (ms)           & 153.1 & 149.7 & 117.8 & 107.0 \\
+ & connected (\%)              & 96.8  & 96.0  & 98.9  & 99.0 \\
+\midrule
+\multirow{3}{*}{\shortstack[l]{UAV\\(F/H/U)}} & flown, B2 (m) & \multicolumn{4}{r}{1065 / 1654 / 1483} \\
+ & flown, AI-Full (m)          & \multicolumn{4}{r}{2442 / 894 / 1671} \\
+ & flown, Oracle (m)           & \multicolumn{4}{r}{634 / 355 / 617} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Following the team pulls the UAV away from the ground station. Under B1 the
+midhaul SNR spends 228\,s per mission below $\gamma_{\min}$ in hilly terrain
+and 155\,s in urban terrain, and in hilly terrain the F1 link is down for
+164\,s per mission (Table~\ref{tab:kpi}). The guard halves this: B2 reduces
+time below $\gamma_{\min}$ in urban terrain by 77\,s (CI $[-113, -41]$).
+The learned loop almost removes it: 11.5\,s in hilly and 2.6\,s in urban
+terrain (AI-Full $-$ B2 in urban: $-75$\,s, $[-113, -40]$), while also
+raising team readiness. Because it maximises predicted service, positions
+that would degrade the transport are rarely chosen, so the guard intervenes
+less often (1.5 trips per mission against 18.7 for B2 in hilly terrain).
+
+Conventional KPIs agree with $\Rall$. In hilly terrain C2 packet loss falls
+from 19.2\% (B1) and 7.1\% (B2) to 2.7\%, and team uplink throughput rises
+from 30.8 to 36.8\,Mb/s; in forest, loss falls from 9.7\% to 1.8\% and the
+C2 p95 delay from 150 to 118\,ms. Radio indicators such as RSRP are reported
+only while a robot is connected and change little between policies; the
+connected share, loss, delay and throughput carry the differences.
+
+\emph{Movement.} More flight does not mean more service. In hilly terrain
+the best policies fly least (AI-Offline 454\,m, oracle 355\,m) while B2 chases
+the team over 1654\,m; in forest AI-Full flies 2442\,m, against 634\,m for
+the oracle, which reaches higher readiness. Flight energy is therefore a
+lever left unused by the learned loop \todo{energy per mission from the
+battery model}.
+
+\subsection{Unseen Terrain (E2)}
+With a model trained without the test world, AI-LOWO $-$ B2 remains
+established in forest ($+14.8$\,pp, $[7.1, 22.0]$) and hilly terrain
+($+20.0$\,pp, $[5.9, 37.3]$) and is borderline in urban terrain
+($+11.4$\,pp, $[-1.2, 24.4]$). It keeps 53\%, 80\% and 56\% of AI-Full's
+gain over B2, respectively. Only in forest is the loss against AI-Full
+established ($-13.2$\,pp, $[-21.7, -4.5]$): foliage is the hardest terrain to
+generalise to, and the terrain for which training data from several
+forests would matter most.
+
+\subsection{Distance to a Map-Aware Oracle (E4)}
+\begin{table}[t]
+\caption{Oracle Comparison ($\Rall$, pp; 10 Paired Seeds)}\label{tab:oracle}
+\centering\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Condition & Oracle $-$ B2 & Oracle $-$ AI-Full & Gain captured \\
+\midrule
+Forest & $+41.3^{*}$ & $+13.4^{*}$ [$0.5$, $23.5$] & 68\% \\
+Hilly  & $+31.6^{*}$ & $+6.5^{*}$ [$0.2$, $13.1$]  & 79\% \\
+Urban  & $+23.5^{*}$ & $+3.1$ [$-14.5$, $18.4$]   & 87\% \\
+Rural  & $+0.2$      & $-0.9$ [$-3.4$, $2.1$]     & -- \\
+Damaged, 0\,dB  & $-8.0$ & $-9.8^{*}$ [$-18.6$, $-2.3$] & -- \\
+Damaged, 30\,dB & $-0.7$ & $-1.3^{*}$ [$-2.3$, $-0.4$]  & -- \\
+\bottomrule
+\multicolumn{4}{@{}p{0.95\columnwidth}@{}}{\footnotesize $^{*}$\,CI excludes zero. Gain captured $=(\text{AI-Full}-\text{B2})/(\text{Oracle}-\text{B2})$ on the means.}
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:oracle} compares the learned loop with the oracle. Where
+placement matters, the oracle gains 23--41\,pp over B2, and the terrain-blind
+loop captures 68\%, 79\% and 87\% of that gain in forest, hilly and urban
+terrain. The remaining gap is established in forest ($+13.4$\,pp) and hilly
+terrain ($+6.5$\,pp), and not in urban terrain. In the damaged condition with
+0\,dB rubble the oracle is \emph{worse} than the learned loop ($-9.8$\,pp):
+a map and a channel model describe where the signal is strong, but not how the
+stack behaves, for instance how uplink queues and UE re-synchronisation evolve
+when robots move in and out of collapsed buildings. The learned loop observes
+these effects through the service indicators it is trained on.
+
+\subsection{Rubble and Antenna Height (E3, E5)}
+\begin{table}[t]
+\caption{Rubble Sweep: $\Rall$ (\%, Mean of 10 Seeds)}\label{tab:rubble}
+\centering\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+$L_{\mathrm{rub}}$ & B1 & B2 & AI-Offline & AI-Full \\
+\midrule
+0\,dB  & 25.1 & 28.2 & 26.7 & 30.0 \\
+10\,dB & 12.2 & 13.6 & 16.7 & 16.4 \\
+20\,dB & 8.4  & 8.4  & 10.0 & 9.8  \\
+30\,dB & 7.6  & 8.5  & 7.9  & 9.0  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Readiness halves between 0 and 10\,dB of rubble loss and reaches a floor of
+about 8--10\% by 20\,dB under every policy (Table~\ref{tab:rubble}). The
+learned loop keeps a small advantage at 10\,dB (AI-Full $-$ B1 $+4.2$\,pp,
+$[2.0, 7.2]$; worst robot $+11.8$\,pp over B2, $[2.0, 23.0]$), but no placement
+above the site reaches robots behind 20\,dB or more of rubble. In E5, lowering
+the robots' antenna to 0.15\,m or raising it to 1.0\,m changed neither B2's nor
+AI-Full's readiness by an established amount (five paired seeds), and AI-Full
+remained ahead of B2 at every height (78.8\% vs 62.2\% at 0.15\,m, 88.0\% vs
+63.7\% at 1.0\,m). The antenna height changes the traced geometry
+(blockage, diffraction and vegetation), not the 38.901 height convention.
+
+\subsection{Decision Cost}
+The 95th-percentile decision time per mission (median over missions) is
+0.1\,ms for B1, 3.9\,ms for B2, 42.5\,ms for AI-Offline and 53.3\,ms for
+AI-Full, against 15\,s between decisions; the oracle needs 8.5\,s and, in
+forest, up to tens of seconds. The learned loop is therefore cheap enough for
+an onboard computer \todo{host CPU; confirm on the Raspberry Pi~5 of the
+hardware phase}.
+
+%% ============================================================== VII
+\section{Discussion}\label{sec:discussion}
+\emph{Implications for managing aerial split-RAN cells.} (i)~Service, not
+signal, should drive placement: the oracle, which optimises modelled signal
+with full site knowledge, is beaten under rubble by a model that only sees
+service indicators. (ii)~The transport must be part of the objective, not
+only a constraint: a guard that reacts to measured midhaul faults halves
+them but does not improve service, whereas a loop that predicts service picks
+positions that keep the midhaul healthy. (iii)~Learned placement generalises
+partially: a deployed model should be trained on a range of terrains, foliage
+in particular, and monitored for distribution shift. (iv)~Online adaptation
+did not pay off within a mission; a fixed model with a measured-midhaul guard
+is simpler to certify.
+
+\emph{Limitations.} The channel and midhaul are models, not field
+measurements, and their parameters are our assumptions; the emulated UE
+re-acquires a cell less readily than a commercial modem, which the platform
+compensates as described in~\cite{makhubela2027noms}. The cell is single, the
+robots' paths are predefined, video quality is assessed by delivery rather
+than picture quality, and the oracle is a heuristic reference, not an
+optimum. Contrasts are per condition and not corrected for multiplicity, and
+E5 uses five seeds. Field validation with an SDR-based CU/DU on real robots is
+planned.
+
+%% ============================================================== VIII
+\section{Conclusion}\label{sec:conclusion}
+We presented a terrain-blind, service-driven placement loop for a UAV-borne
+split-RAN 5G cell and evaluated it in 460 frozen, pre-registered missions on
+an end-to-end emulation platform. It raises the time in which a four-robot SAR
+team is fully ready by 20--28 percentage points under foliage, relief and
+buildings, reaches 68--87\% of a map-aware oracle's gain without a map, keeps
+much of its gain on unseen terrain, and nearly removes midhaul degradation.
+Heavy rubble remains beyond the reach of any placement. Future work will
+validate the loop on hardware, add energy to the objective, and combine
+placement with relays and network slicing.
+
+\section*{Data Availability}
+\todo{Repository (e.g., Zenodo) with the per-second logs of all 460 missions,
+the frozen model and hashes, and the analysis scripts; DOI.}
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\todo{Author biographies and photographs (counted in the 10 free pages).}
+\end{document}

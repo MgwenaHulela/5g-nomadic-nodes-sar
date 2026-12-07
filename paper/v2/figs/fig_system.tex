@@ -1,0 +1,41 @@
+% System architecture as built (16 Nov 2026). Build: pdflatex fig_system.tex
+\documentclass[tikz,border=2pt]{standalone}
+\usepackage{times}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\begin{document}
+\begin{tikzpicture}[font=\scriptsize,
+  box/.style={draw, rounded corners=1.5pt, align=center, inner sep=2pt},
+  unit/.style={box, fill=black!8, minimum height=6mm},
+  zone/.style={draw, rounded corners=3pt, inner sep=2.5pt},
+  lab/.style={font=\tiny, fill=white, inner sep=0.8pt, align=center},
+  link/.style={{Stealth[length=1.4mm]}-{Stealth[length=1.4mm]}, semithick},
+  emu/.style={font=\tiny, text=black!65, align=left}]
+% UAV
+\node[unit, text width=27mm] (du) at (0,0) {\textbf{DU} + radio\\NR n78, 3.32\,GHz, 106 PRB};
+\node[box, text width=27mm, below=1.2mm of du] (px4) {PX4 flight control};
+\node[zone, fit=(du)(px4), label={[font=\scriptsize]above:\textbf{UAV}}] (uav) {};
+% Ground station
+\node[unit, text width=24mm] (cu) at (4.3,-2.9) {\textbf{CU}\\(F1 to the DU)};
+\node[unit, text width=24mm, below=1.2mm of cu] (core) {\textbf{5G core}\\Open5GS 2.8.0};
+\node[box, text width=24mm, below=1.2mm of core] (ops) {mission control,\\UAV placement};
+\node[zone, fit=(cu)(core)(ops), label={[font=\scriptsize, align=center]below:\textbf{Ground station}\\tripod antenna}] (gs) {};
+% Robots
+\foreach \i/\y in {1/-2.4, 2/-3.15, 3/-3.9, 4/-4.65} {
+  \node[box, text width=27mm, minimum height=5.5mm] (r\i) at (-3.6,\y)
+    {\textbf{Robot \i}: 5G UE + uplink shaper};
+}
+\node[zone, fit=(r1)(r4), label={[font=\scriptsize, align=center]below:\textbf{Robot team}\\C2, telemetry, LiDAR, thermal, video}] (team) {};
+% Links
+\draw[link] (uav.south west) -- node[lab, sloped, above=1pt] {NR access} node[lab, sloped, below=1pt] {38.901 + ITU-R} (team.north east);
+\draw[link] (uav.south east) -- node[lab, sloped, above=1pt] {midhaul radio, 5.8\,GHz} node[lab, sloped, below=1pt] {F1-C, F1-U, MAVLink} (gs.north west);
+% Emulation band
+\node[emu, text width=80mm, anchor=north] (em) at ($(0,0 |- team.south)+(0.35,-0.75)$)
+  {\textit{Emulation:} OAI CU, DU and UEs exchange IQ samples through the OAI RF simulator;
+   a channel bridge applies each link's path loss and fading, computed from the
+   Gazebo world, at run time; \texttt{netem} applies the midhaul's delay, rate and loss;
+   PX4 runs in software in the loop; robots, UAV and worlds run in Gazebo Harmonic.};
+\begin{scope}[on background layer]
+\node[draw, dashed, rounded corners=2pt, black!50, fit=(em), inner sep=2pt] {};
+\end{scope}
+\end{tikzpicture}
+\end{document}

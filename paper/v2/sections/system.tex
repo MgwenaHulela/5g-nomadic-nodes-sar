@@ -1,0 +1,159 @@
+\section{System Model}\label{sec:system}
+
+\subsection{Network Architecture}\label{sec:arch}
+
+Fig.~\ref{fig:system} shows the system. We consider a team of $N=4$ ground robots $\mathcal{R}=\{1,\dots,N\}$
+served by a single 5G NR cell whose radio is carried by a multirotor UAV.
+The gNB is split at the F1 interface. The distributed unit (DU) and radio
+unit fly on the UAV. The central unit (CU) and the 5G core form a portable
+ground station that the rescue team sets up where its tripod antenna sees
+the UAV. F1-C, F1-U and the UAV's own MAVLink traffic cross a
+point-to-point \emph{midhaul} radio between the UAV and the ground station.
+If the midhaul fails, the whole cell fails, whatever the access links can
+carry. Each robot runs a 5G UE with one PDU session. Its traffic is
+classified at the robot into mission-critical flows (command and control
+(C2), telemetry, LiDAR, thermal imagery) and a best-effort video flow.
+
+The UAV position at time $t$ is $\mathbf{p}(t)=(x,y,z)$. Robot $i$ is at
+$\mathbf{q}_i(t)$, and the ground-station antenna is at $\mathbf{g}$.
+Robots follow their mission and do not adapt to the network. The UAV's
+position is the only network control variable studied here.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_system}
+\caption{System architecture. The DU flies on the UAV; the CU, the core and
+mission control stay on the ground behind a midhaul radio that also carries
+the UAV's MAVLink. All robot traffic crosses an access link and the midhaul.
+The dashed note gives how each part is emulated
+(Section~\ref{sec:platform}).}\label{fig:system}
+\end{figure}
+
+\subsection{Access-Link Channel}\label{sec:channel}
+
+The large-scale loss of the link between the UAV and robot $i$ is composed
+from 3GPP TR~38.901~\cite{3gpp38901} and ITU-R models:
+\begin{equation}\label{eq:pl}
+\begin{aligned}
+  L_i ={}& L_{\mathrm{sc}}(d_{2\mathrm{D}},d_{3\mathrm{D}},h_{\mathrm{BS}},h_{\mathrm{UT}},f_c;\ \ell_i)\\
+      &+ L_{\mathrm{diff}} + L_{\mathrm{O2I}} + L_{\mathrm{veg}} + X_{\sigma},
+\end{aligned}
+\end{equation}
+where $L_{\mathrm{sc}}$ is the scenario path loss (TR~38.901 Table~7.4.1-1),
+$\ell_i\in\{0,1\}$ is the line-of-sight (LoS) state, $h_{\mathrm{BS}}$ is the
+UAV's height above ground and $h_{\mathrm{UT}}=1.5$~m.
+\begin{itemize}
+\item \emph{Scenario.} RMa in rural, hilly and forest terrain. In urban
+terrain, UMa while the UAV is above the 90th-percentile rooftop height, and
+UMi street canyon otherwise.
+\item \emph{LoS state.} Decided deterministically from the world geometry
+(the site-specific option of TR~38.901), not from LoS-probability tables,
+which are fitted to ground base stations. A ray from the UAV to the robot's
+antenna that crosses a building, a terrain profile with diffraction loss
+above 6~dB, or more than 10~dB of vegetation loss makes the link NLoS.
+\item $L_{\mathrm{diff}}$: ITU-R P.526 Bullington diffraction over the
+terrain profile~\cite{itup526}.
+\item $L_{\mathrm{O2I}}$: TR~38.901 outdoor-to-indoor penetration,
+$\mathrm{PL}_{\mathrm{tw}}+0.5\,d_{\mathrm{in}}$, with the indoor distance
+$d_{\mathrm{in}}$ measured along the ray. Collapsed buildings use the
+low-loss wall model, since a collapsed shell is open, plus a rubble loss
+$L_{\mathrm{rub}}\in\{0,30\}$~dB. With the high-loss model, every robot
+inside a building was out of reach at $L_{\mathrm{rub}}=0$, whatever the
+UAV's position.
+\item $L_{\mathrm{veg}}$: ITU-R P.833 excess attenuation for the ray's
+length $d_v$ inside tree crowns~\cite{itup833},
+$A_{\mathrm{ev}}=A_m\bigl(1-e^{-d_v\gamma/A_m}\bigr)$, with
+$A_m=0.18\,f_{\mathrm{MHz}}^{0.752}$ and $\gamma=0.4$~dB/m \verify.
+\item $X_\sigma$: log-normal shadowing with the scenario's standard deviation,
+correlated over the robot's displacement $\Delta$:
+$X_k=\rho X_{k-1}+\sqrt{1-\rho^2}\,\sigma W_k$, with
+$\rho=e^{-\Delta/d_{\mathrm{corr}}}$ and $W_k\sim\mathcal{N}(0,1)$.
+\end{itemize}
+
+Small-scale fading is flat Rician with the scenario's K-factor ($7$~dB RMa,
+$9$~dB UMa and UMi \verify) under LoS, and Rayleigh under NLoS. The complex
+gain evolves as a first-order autoregressive process updated every
+$T=1$~ms,
+\begin{equation}\label{eq:fading}
+  h_k = J_0(2\pi f_D T)\,h_{k-1} + \sqrt{1-J_0^2(2\pi f_D T)}\;w_k,
+\end{equation}
+where $J_0$ is the Bessel function of the first kind, $f_D=v f_c/c$ is the
+Doppler shift for the combined speed $v$ of the robot and the UAV (floored
+at 1~Hz), and $w_k$ is circularly symmetric Gaussian. Under Rician fading
+the LoS component is added to $h_k$ and only the scattered part is
+filtered. The carrier is $f_c=3.32$~GHz (band n78).
+
+\subsection{Link Budget}\label{sec:budget}
+
+The downlink SNR of robot $i$ is
+\begin{equation}\label{eq:snr}
+\begin{aligned}
+  \gamma_i ={}& P_{\mathrm{tx}} + G_{\mathrm{tx}} + G_{\mathrm{rx}} - L_i\\
+           &- \left(-174 + 10\log_{10}B + \mathrm{NF}\right)\quad\text{[dB]}.
+\end{aligned}
+\end{equation}
+With a $P_{\mathrm{tx}}=30$~dBm UAV gNB, 0~dBi antennas, a $B=38.2$~MHz
+occupied bandwidth (106 PRBs at 30~kHz) and a UE noise figure of 7~dB
+\verify, this gives $\gamma_i\approx 121.2-L_i$~dB. The uplink is taken as
+5~dB weaker, from a 23~dBm UE and the difference in noise figure \verify.
+Section~\ref{sec:calib} explains how this budget is mapped onto the emulated
+radio.
+
+\subsection{Midhaul Model}\label{sec:midhaul}
+
+The midhaul is a 5.8~GHz licence-exempt point-to-point link with a 40~MHz
+channel, 20~dBm per side, a 3~dBi omnidirectional antenna on the UAV, a
+14~dBi tracking panel on a 3~m mast, and a 7~dB noise figure \verify. Its
+path loss is free space plus the world's excess loss on the ray: terrain
+diffraction, vegetation, and 20~dB per building crossed \verify. The SNR
+$\gamma_{\mathrm{mh}}$ follows (\ref{eq:snr}). It selects the highest IEEE
+802.11ac MCS whose SNR threshold is met (two spatial streams, long guard
+interval)~\cite{ieee80211ac}, scaled by a MAC efficiency of 0.65. Packet
+loss is zero above the MCS0 threshold plus 2~dB and rises linearly to
+100\,\% at the threshold minus 2~dB. Once the loss reaches 100\,\%, the F1
+SCTP association times out and the DU drops, as a real cell would. The
+one-way delay is 2~ms of radio latency plus propagation.
+
+\subsection{Duty-Readiness}\label{sec:duty}
+
+We measure service, not signal strength: robot $i$ is \emph{duty-ready} in
+second $t$, $r_i(t)=1$, if and only if all of the following hold:
+\begin{enumerate}
+\item C2 commands reach the robot (one-way downlink) with delivery
+$\geq 99.9\,\%$ over a rolling 10~s window and 95th-percentile delay
+$\leq 50$~ms. These follow the nearest 3GPP analogue, the UAV C2
+requirements of TS~22.125 and TR~36.777~\cite{3gpp22125,3gpp36777}.
+\item Telemetry age of information (AoI) is at most 1~s.
+\item LiDAR and thermal delivery are each at least $95\,\%$.
+\item Video goodput is at least 0.48~Mb/s (the mean rate of the lowest
+encoding rung), with at least $95\,\%$ of frames delivered.
+\end{enumerate}
+Conditions 2--4 are design choices; no standard defines them for SAR
+robots. The 10~s window is needed to resolve a 99.9\,\% delivery target at
+100 messages per second. The primary metric of a mission of length $T_m$ is
+the share of time that \emph{all} robots are duty-ready at once,
+\begin{equation}\label{eq:all4}
+  R_{\mathrm{all}} = \frac{1}{T_m}\sum_{t=1}^{T_m}\ \prod_{i\in\mathcal{R}} r_i(t),
+\end{equation}
+since one stranded robot is a failed member of the rescue team. We also
+report the share of time with at least three robots ready, the worst
+robot's ready share, and the longest outage of any robot.
+
+\subsection{Placement Problem}\label{sec:problem}
+
+The UAV position is chosen to maximise expected team readiness,
+\begin{equation}\label{eq:problem}
+\begin{aligned}
+  \max_{\{\mathbf{p}(t)\}}\ & \mathbb{E}\!\left[R_{\mathrm{all}}\right] \\
+  \text{s.t.}\ & \gamma_{\mathrm{mh}}(\mathbf{p}(t),\mathbf{g}) \geq \gamma_{\min}, \quad \forall t,\\
+               & z_{\min} \leq z(t)-z_{\mathrm{g}}(x,y) \leq z_{\max}, \quad
+                 \|\dot{\mathbf{p}}(t)\| \leq v_{\max},
+\end{aligned}
+\end{equation}
+where $z_{\mathrm{g}}$ is the terrain height under the UAV. The objective
+has no closed form. $r_i(t)$ depends on the unknown terrain and buildings
+through (\ref{eq:pl}), and on queueing at every layer of the stack. A
+deployed system knows neither $L_i$ nor the geometry that produces it. A
+controller can observe only what a fielded system measures: GPS positions,
+the robots' radio and service KPIs, and the midhaul SNR. Path loss, LoS
+state and terrain labels are logged for analysis only.

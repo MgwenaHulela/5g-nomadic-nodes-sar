@@ -1,0 +1,50 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{xcolor}
+\graphicspath{{figs/}{../figs/}}
+% [TODO] / [VERIFY] markers render in red so none survive unnoticed
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\verify}{\textcolor{red}{[VERIFY]}}
+
+\begin{document}
+\title{AI-Assisted UAV-Mounted 5G Base Stations for Multi-Robot
+Search-and-Rescue Communications}
+
+\author{
+\IEEEauthorblockN{Innocent Makhubela}
+\IEEEauthorblockA{\textit{Department of Electrical Engineering}\\
+\textit{University of Cape Town}\\
+Cape Town, South Africa\\
+mkhinn011@myuct.ac.za}
+\and
+\IEEEauthorblockN{Joyce Mwangama}
+\IEEEauthorblockA{\textit{Department of Electrical Engineering}\\
+\textit{University of Cape Town}\\
+Cape Town, South Africa\\
+joyce.mwangama@uct.ac.za}
+}
+% [TODO] author list and order to be confirmed by the author
+
+\maketitle
+\input{sections/abstract}
+\input{sections/intro}
+\input{sections/related}
+\input{sections/system}
+% \input{sections/placement}   % AI placement: held in drafts/ until the model is trained (15 Nov)
+\input{sections/platform}
+\input{sections/experiment}
+\input{sections/results}
+\input{sections/discussion}
+\input{sections/conclusion}
+\label{endofmain}
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+\end{document}

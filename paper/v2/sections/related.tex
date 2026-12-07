@@ -1,0 +1,61 @@
+\section{Related Work}\label{sec:related}
+
+\textit{UAV base-station placement.} Placement work long started from the
+elevation-dependent LoS probability of~\cite{alhourani2014modeling}; recent
+work learns where to fly. Fu~\emph{et al.} jointly set the 3D deployment
+and transmit power of several UAV base stations with game-theoretic deep
+reinforcement learning~\cite{fu2024joint}. Lyu~\emph{et al.} move aerial
+base stations with a site-specific deep-learning emulator of the
+environment~\cite{lyu2024sdl}. A global connectivity map gives fast online
+movement decisions~\cite{wang2024fastonline}. Propagation radio maps
+support placement under backhaul-capacity and no-fly
+constraints~\cite{romero2024radiomaps}. In emergency networks, the
+backhaul's capacity limits how many users a UAV base station can
+serve~\cite{castellanos2019backhaul}, and relay UAVs carry public-safety
+video to a functioning ground station~\cite{khan2024publicsafety}. Surveys cover the wider
+field~\cite{mozaffari2019tutorial,banafaa2024survey}. Most of these works
+optimise radio quantities (coverage, rate, SNR) in simulation and assume
+that a channel model, radio map or site model is available. An exception
+on the objective is a hierarchical O-RAN controller that places a tethered
+mmWave UAV-gNB for per-slice service-level agreements, in a ray-traced
+simulation without a midhaul~\cite{mohammadhosseini2026place}. SkyRAN
+placed an LTE UAV cell from measurement flights, maximising
+throughput~\cite{chakraborty2018skyran}. We evaluate placement
+against a service-level team objective inside a real protocol stack, where
+the cost includes queueing at the UE and the transport.
+
+\textit{Networks for SAR robot teams.} An analysis of 20,923 SAR incidents
+found that most occur in wilderness without coverage, and that deployable
+UAV-supported 5G for SAR is ``mainly a backhaul problem rather than a radio
+access problem''~\cite{pilvik2026deployable}. Field trials co-design
+multi-robot SAR teams with 5G standalone edge
+networks~\cite{bravoarrabal2026sar}. Robots and 5G resources have been
+orchestrated jointly to save robot energy, with field
+validation~\cite{groshev2025energy}, and SAR missions have been planned
+around cellular coverage, choosing how many robots to send and where they
+go~\cite{romero2024cellular}. These works take the network as given or
+adapt the robots to it. We do the converse: the robots follow their
+mission, and the network moves to serve them.
+
+\textit{Aerial 5G testbeds and emulation.} OpenAirInterface (OAI) now runs
+on aerial platforms. An aerial DU provides integrated access and backhaul
+to a terrestrial CU~\cite{mundlamuri2023iab}. An OAI DU on commodity ARM
+boards carries F1 over Ethernet, Wi-Fi and 5G backhauls on the bench,
+as a payload intended to fly~\cite{duboc2026lightweight}.
+A UAV carrying a 5G modem as UE, served by an OAI gNB, met the 40~ms C2
+latency target of TS~22.125 in LoS indoors, but fell to 98.7--99.6\,\%
+of C2 packets on time in NLoS~\cite{bordin2025aero}.
+On the control side, O-RAN-enabled UAV experimentation has been prototyped
+on AERPAW, flying an aerial UE on a predefined path~\cite{moore2024aerpaw}.
+OAI has been coupled to ray tracing for end-to-end mobility
+emulation~\cite{iye2025owdt}. Our earlier
+testbed~\cite{makhubela2026satnac} coupled a monolithic gNB to a terrain
+simulator. We found that terrain decides whether moving the node helps: it
+raised a weak robot's C2 availability in open field and lowered it in
+forest. We add a CU/DU split over an emulated midhaul, a PX4-flown UAV,
+standards-governed worlds and a four-robot team with mission traffic.
+Open-source 5G testbeds can differ markedly in RAN performance from one
+deployment to another~\cite{rouili2024testbeds} \verify. Emulators reproduce
+the protocol stack, but not necessarily a commercial modem's sensitivity. We found no work that measures how an emulated UE
+holds versus re-acquires a cell. Section~\ref{sec:calib} shows that
+this difference can dominate the results if left uncorrected.

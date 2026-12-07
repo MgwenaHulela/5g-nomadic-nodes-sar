@@ -1,0 +1,79 @@
+% Replaces: \todo{Report model hyperparameters, training sample counts,
+% candidate-set definition, GP kernel, residual target, movement threshold,
+% and held-out terrain prediction performance.}
+% Notation follows the user's Overleaf experiment.tex (f_theta, H, S_prior,
+% mu_GP, sigma_GP, beta, lambda, C_t, gamma_min).
+% Numbers: scripts/ai/model_eval_v3_19feat_20261116.json (19-feature model),
+% persistence from scripts/ai/model_eval_v3_20261116.json. Written for the
+% 19-feature model (move features removed) -- PENDING the author's approval
+% of that model; if the 22-feature model is kept, the numbers differ by
+% <= 0.01 AUC (model_eval_v3_20261116.json) and the "removed" sentence goes.
+
+\emph{Training data and model.} The exploration set has 40 runs of 20~min:
+17 damaged-urban (rubble at 0, 10, 20 and 30~dB), 7 hilly, 6 forest, 6 urban
+and 4 rural. After the 20~s warm-up, every robot-second whose UAV position
+$H=20$~s later is known gives one sample, 185\,600 in all, of which 66.3\,\%
+are ready. The 19 features are the horizontal distance, 3-D distance and
+elevation angle from the UAV to the robot, both now and at the candidate
+position; the candidate's height above the robot; the robot's MAC measurements
+(uplink SNR, BLER and MCS, CQI, power headroom and retransmission share); and
+its service measurements (C2 delivery and 95th-percentile delay, telemetry
+age, video rate and whether it is ready now). Three features that described
+the move itself (its length, the change of elevation angle and the
+free-space change) were removed: they encoded the exploration flights' fixed
+45~s schedule rather than coverage, and made the UAV hop between candidates
+with no gain in accuracy. $f_\theta$ is a LightGBM classifier with 300 trees,
+learning rate 0.05, 31 leaves, at least 50 samples per leaf and 0.8 row and
+feature subsampling, used without tuning.
+
+\emph{Controller settings.} $\mathcal{C}_t$ is a $7\times7$ grid of
+$\pm 90$~m in 30~m steps around the team centroid, at 30, 45, 60 and 80~m
+above ground, plus the current position (197 candidates). The GP is defined
+over the candidate's offset from the centroid and its height, with kernel
+$0.1\,k_{\mathrm{RBF}} + 0.02\,\delta$, length scales of 60, 60 and 25~m and
+fixed hyperparameters. Its target is the residual
+$r_k = \bar{R}_k - \frac{1}{N}\sum_i \hat{p}_i(\mathbf{p}_k)$, where
+$\bar{R}_k$ is the fraction of robots observed ready from 5~s after decision
+$k$ until the next decision, and the second term is the model's mean
+prediction at the chosen position $\mathbf{p}_k$. Until three residuals
+exist, $\mu_{\mathrm{GP}}=0$ and $\sigma_{\mathrm{GP}}=0.3$. We use
+$\beta=0.15$ and $\lambda=0.03$ per 100~m, and the UAV moves only if
+$J_t(\mathbf{p}^*)$ exceeds the score of staying by at least 0.03.
+$\hat{\gamma}_{\mathrm{mh}}$ is the measured midhaul SNR corrected by the
+free-space loss change at 5.8~GHz. Because this estimate cannot see
+buildings, candidates within 40~m of a position where the midhaul
+\emph{measured} below $\gamma_{\min}$ are also infeasible, and a measured
+SNR below $\gamma_{\min}$ sends the UAV back to the last position that
+measured at least 22~dB, the same guard as in the exploration flights.
+
+\emph{Held-out terrain prediction.} Table~\ref{tab:ai-model} trains on four
+terrains and tests on the fifth, against persistence (a robot ready now is
+ready in 20~s). The model is better than persistence on every terrain in both
+AUC and Brier score. It is weakest in rural, where 96.9\,\% of samples are
+ready. Most of its skill comes from the robot's own measurements: video rate
+carries 60\,\% of the split gain and readiness now 13\,\%, while the seven
+geometry features together carry 10\,\%. Among robots that are ready now,
+where the UAV's position can prevent a failure, the AUC drops to
+0.55--0.80. It is highest in forest (0.80) and urban (0.72), the two
+conditions in which following the team helped B1.
+
+\begin{table}[t]
+\centering
+\caption{Readiness prediction 20~s ahead on a terrain left out of training.}
+\label{tab:ai-model}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{AUC} & \multicolumn{2}{c}{Brier} & AUC, \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Held-out terrain & Ready & Pers. & Model & Pers. & Model & ready now \\
+\midrule
+Rural          & 96.9\,\% & 0.560 & 0.595 & 0.054 & 0.039 & 0.554 \\
+Hilly          & 83.8\,\% & 0.777 & 0.834 & 0.120 & 0.090 & 0.616 \\
+Urban          & 77.9\,\% & 0.792 & 0.883 & 0.142 & 0.088 & 0.720 \\
+Damaged urban  & 48.9\,\% & 0.868 & 0.944 & 0.132 & 0.085 & 0.708 \\
+Forest         & 63.2\,\% & 0.811 & 0.926 & 0.174 & 0.095 & 0.801 \\
+\bottomrule
+\end{tabular}
+\end{table}

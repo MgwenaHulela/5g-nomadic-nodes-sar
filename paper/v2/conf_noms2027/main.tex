@@ -1,0 +1,616 @@
+\documentclass[conference]{IEEEtran}
+% NOMS 2027 conference paper, baseline-only (the learned placement is held for the journal).
+% Written 18 Nov 2026 from: paper/v2/figs/ai_results_numbers.txt (make_ai_results.py, B0/B1 rows),
+% paper/v2/figs/baseline_causes.txt (make_baseline_causes.py), fig_baseline.pdf (make_baseline_figs.py),
+% world renders (worlds/g3/render_views.py, 18 Nov). Parameters checked against the code on 18 Nov.
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{xcolor}
+\graphicspath{{figs/}}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\verify}{\textcolor{red}{[VERIFY]}}
+
+\begin{document}
+\title{Beyond Coverage: End-to-End 5G Emulation and Service Assurance for UAV-Assisted Multi-Robot Search and Rescue}
+
+\author{\IEEEauthorblockN{Innocent Makhubela and Joyce Mwangama}
+\IEEEauthorblockA{Department of Electrical Engineering, University of Cape Town, Cape Town, South Africa\\
+mkhinn011@myuct.ac.za, joyce.mwangama@uct.ac.za}}
+% \todo{Confirm the author list and order (the SATNAC paper had four authors) and the NOMS anonymity rules.}
+
+\maketitle
+
+\begin{abstract}
+A UAV can carry a 5G cell to a search-and-rescue (SAR) robot team where the
+terrestrial network has failed, but radio coverage alone does not show
+whether the team can do its work. We present an end-to-end emulation
+platform in which a UAV, flown by PX4 in Gazebo, carries the distributed unit
+(DU) of an OpenAirInterface gNB, linked to a ground central unit (CU) and an
+Open5GS core by a modelled wireless F1 midhaul. Four robots carry concurrent
+command-and-control (C2), telemetry, LiDAR, thermal and adaptive video
+traffic over the real protocol stack, and the access channel follows 3GPP
+TR~38.901 and ITU-R models evaluated on the world geometry. We define
+\emph{duty-readiness}, the share of time in which every robot meets all of
+its service requirements at once, and compare hovering over the launch point
+with following the team's centroid over five paired seeds in six propagation
+conditions (60 missions of 20~min). Hovering keeps all four robots ready
+$88.0\%$ of the time in rural terrain but only $11.6\%$ in forest. Following
+raises readiness by $15.8$, $6.9$ and $8.1$ percentage points in forest,
+urban and lightly damaged urban terrain (95\% paired-bootstrap intervals
+exclude zero), but in open terrain it stranded robots, and in one hilly
+mission it lost the midhaul for $754$\,s and cut off the whole team. Video
+delivery fails in $93\%$ of non-ready robot-seconds, while C2 is still met in
+$38\%$ of them. Placement of an aerial split-RAN cell must therefore be judged
+on team-level service and on the midhaul, not on coverage.
+\end{abstract}
+
+\begin{IEEEkeywords}
+5G, service assurance, network emulation, CU/DU split, UAV, search and rescue, OpenAirInterface
+\end{IEEEkeywords}
+
+%% ============================================================== I
+\section{Introduction}\label{sec:intro}
+Disasters damage or overload terrestrial networks precisely when rescue
+teams need them most~\cite{murphy2014disaster}. SAR robots depend on
+connectivity for command and control (C2), telemetry, and sensor and video
+streams, and recent field work couples multi-robot SAR systems with
+deployable 5G standalone networks~\cite{bravoarrabal2026sar}. A UAV carrying
+a 5G base station can bring a cell to the team and move with
+it~\cite{mozaffari2019tutorial,banafaa2024survey}.
+
+Where the UAV should be is usually framed as a radio problem: maximise
+coverage probability, received power or throughput under an analytical or
+learned propagation
+model~\cite{alhourani2014modeling,fu2024joint,lyu2024sdl,romero2024radiomaps}.
+Three gaps separate that framing from a SAR mission. \emph{First, coverage
+is not service.} A robot can hold a radio link while its C2 is late, its
+telemetry stale or its video starved, and an aggregate metric can hide one
+robot that has been cut off for minutes; for a team, the relevant question is
+whether \emph{all} robots can do their duties at the same time. \emph{Second,
+the airborne cell has a second link.} Carrying only the distributed unit
+(DU) on the UAV and keeping the central unit (CU) and core on the ground
+saves payload and power~\cite{mundlamuri2023iab,duboc2026lightweight}, but
+the F1 midhaul between them then carries every robot's traffic: if it fails,
+the whole cell fails, whatever the access links can do. \emph{Third, radio
+models omit the protocol stack.} Scheduling, retransmissions, queueing, loss
+of synchronisation and re-attachment decide how long an outage lasts, and
+they are absent from analytical evaluations.
+
+\emph{Previous work.} In our earlier study~\cite{makhubela2026satnac} we
+examined terrain-aware positioning of a UAV-mounted nomadic 5G node serving
+two ground robots. A monolithic OAI gNB was either held fixed or moved in a
+three-dimensional random walk, in 6-h trials per terrain, and connectivity
+was probed with short TCP and UDP bursts and ICMP echoes; C2 counted as
+available if at least one of five echoes was answered. That study showed
+that the value of a mobile node depends on the terrain: mobility raised the
+weaker robot's C2 availability from $56.5\%$ to $88.7\%$ in open terrain but
+lowered the average in forest from $96.2\%$ to $74.2\%$.
+Table~\ref{tab:satnac} summarises what the present paper changes. It doubles
+the team, splits the gNB across a modelled midhaul, flies the UAV with a real
+autopilot, adds small-scale fading, replaces probes with the traffic of a SAR
+robot, replaces per-robot echo availability with a team-level service metric,
+and replaces single trials with paired, repeated missions and a decision rule
+fixed in advance.
+
+\begin{table}[t]
+\caption{This Paper Versus Our Earlier Study~\cite{makhubela2026satnac}}
+\label{tab:satnac}
+\centering\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.17\columnwidth}p{0.37\columnwidth}p{0.42\columnwidth}@{}}
+\toprule
+ & SATNAC 2026 & This paper \\
+\midrule
+Robots & 2 & 4 \\
+RAN & monolithic gNB on the UAV & CU/DU split, 5.8\,GHz F1 midhaul model \\
+UAV & fixed vs.\ 3-D random walk & PX4 x500 in wind; hover vs.\ centroid following \\
+Channel & no small-scale fading & 38.901/ITU-R on Gazebo geometry, Rician/Rayleigh fading \\
+Traffic & periodic TCP/UDP bursts, echoes & C2 100\,Hz, telemetry, LiDAR, thermal, real SAR video \\
+Metric & per-robot C2 echo availability & team duty-readiness (C2, AoI, sensors, video) \\
+Design & one trial per terrain & 5 paired seeds, 6 conditions, bootstrap CIs \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+This paper makes four contributions:
+\begin{enumerate}
+\item an end-to-end, split-RAN 5G emulation platform for a four-robot SAR
+team, in which OAI, Open5GS, PX4 and Gazebo run together and every packet
+crosses the emulated air interface and the modelled midhaul
+(Section~\ref{sec:arch});
+\item geometry-driven access-channel and midhaul models coupled to the
+running stack, with the emulated UE characterised against them
+(Section~\ref{sec:model});
+\item \emph{duty-readiness}, a team-level service metric that requires
+every robot to meet its C2, telemetry, sensor and video requirements at once
+(Section~\ref{sec:method});
+\item a paired comparison of the two conventional deployments, hovering and
+centroid following, in six propagation conditions, which shows where moving
+the cell helps, how it fails, and which services fail first
+(Section~\ref{sec:results}).
+\end{enumerate}
+A terrain-blind learned placement controller built on this platform is
+outside the scope of this paper and is left to future work
+(Section~\ref{sec:conclusion}). All results come from emulation; no field
+validation is claimed.
+
+%% ============================================================== II
+\section{Related Work}\label{sec:related}
+\emph{Aerial base-station placement.} Early work established
+elevation-dependent line-of-sight (LoS) probability for air-to-ground
+links~\cite{alhourani2014modeling}. Later work jointly optimised the 3-D
+deployment and power of several UAV base stations with game-theoretic deep
+reinforcement learning~\cite{fu2024joint}, used site-specific learned
+emulators and connectivity maps to move aerial base
+stations~\cite{lyu2024sdl,wang2024fastonline}, and placed them on
+propagation radio maps under backhaul and no-fly
+constraints~\cite{romero2024radiomaps}. The backhaul limits UAV-aided
+emergency networks~\cite{castellanos2019backhaul}, and relay placement has
+been optimised for public-safety video~\cite{khan2024publicsafety}. SkyRAN
+placed an LTE aerial base station from measurements, with throughput as the
+objective~\cite{chakraborty2018skyran}, and hierarchical O-RAN control has
+been proposed for a tethered mmWave UAV-gNB with per-slice service
+requirements in ray-traced simulation~\cite{mohammadhosseini2026place}.
+These objectives are radio-level or per-flow; none asks whether a whole team
+meets its mission requirements through a running 5G stack with a split RAN.
+
+\emph{Networks for SAR robot teams.} Multi-robot SAR systems have been
+co-designed with 5G standalone edge networks~\cite{bravoarrabal2026sar}; 5G
+resources and robots have been orchestrated jointly for energy, with field
+validation~\cite{groshev2025energy}; and SAR missions have been planned
+around cellular coverage~\cite{romero2024cellular}. These works adapt the
+network's resources or the robots' plans. We study the complementary case in
+which the robots' paths are fixed by their task and only the aerial cell
+moves, and in which the objective is defined over the team, so that
+well-served robots cannot compensate for a stranded one.
+
+\emph{Aerial 5G testbeds and emulation.} An aerial OAI DU connected to a
+terrestrial CU has been demonstrated for integrated access and
+backhaul~\cite{mundlamuri2023iab}, and lightweight OAI DUs run on commodity
+ARM boards with F1 over Ethernet, Wi-Fi and 5G~\cite{duboc2026lightweight}.
+A UAV with a 5G modem as UE met a 40\,ms C2 latency target in LoS indoors,
+with 98.7--99.6\% of packets on time in NLoS~\cite{bordin2025aero}; AERPAW
+supports O-RAN UAV experiments along predefined
+trajectories~\cite{moore2024aerpaw}; and OAI has been coupled to ray tracing
+in a wireless digital twin~\cite{iye2025owdt}. These platforms establish
+feasibility and radio behaviour. Ours couples UAV flight, terrain geometry, a
+CU/DU-split stack and SAR application traffic in one closed loop, so that a
+placement decision can be judged by the service the robots receive.
+
+%% ============================================================== III
+\section{System Architecture}\label{sec:arch}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_system}
+\caption{System architecture. The DU flies on the UAV; the CU, the 5G core
+and mission control stay at a ground station behind a midhaul radio that
+also carries the UAV's MAVLink. All robot traffic crosses an access link and
+the midhaul.}\label{fig:system}
+\end{figure}
+
+Fig.~\ref{fig:system} shows the system. A team of $N=4$ ground robots is
+served by one 5G NR cell whose radio flies on a multirotor UAV. The gNB is
+split at the F1 interface: the DU and radio unit are on the UAV, while the CU
+and the core form a portable ground station whose tripod antenna sees the
+UAV. F1-C, F1-U and the UAV's MAVLink cross a point-to-point midhaul radio.
+Each robot runs a 5G UE with one PDU session. The robots follow their
+mission and do not adapt to the network; the UAV's position is the only
+network control variable.
+
+\emph{Protocol stack.} The gNB is OpenAirInterface
+(OAI)~\cite{nikaein2014oai}, run as a CU and a DU joined by F1, and the core
+is Open5GS 2.8.0~\cite{open5gs}. Four OAI UEs connect through the OAI
+radio-frequency simulator (RFsim), which carries time-domain IQ samples
+between the processes, so the physical layer, scheduling, HARQ, RLC and PDCP
+all execute. The cell uses band n78 at 3319.68\,MHz with 30\,kHz subcarrier
+spacing, 106 PRBs, a 5\,ms TDD pattern of five downlink and four uplink
+slots, and one antenna at each end. Each UE's tunnel interface lives in its
+own Linux network namespace, so all robot traffic, in both directions,
+crosses the emulated air interface and the midhaul.
+
+\emph{Flight and world.} The UAV is a PX4~\cite{meier2015px4} x500
+quadrotor in software-in-the-loop, flown in offboard mode in a 5\,m/s wind.
+Robots, UAV and terrain run in Gazebo Harmonic~\cite{gazebo}. Mission control
+at the ground station sends waypoints to PX4 over MAVLink, through the
+midhaul.
+
+\emph{Coupling.} A channel bridge reads all poses every 0.5\,s, computes
+the access loss of Section~\ref{sec:access} for every uplink and downlink,
+and applies it, with the fading parameters, to each modem's RFsim channel at
+run time. The midhaul model of Section~\ref{sec:midhaul} drives a
+\texttt{netem} queue on the F1 and MAVLink traffic on the same tick. If the
+midhaul loss reaches 100\%, the F1 SCTP association times out and the DU
+drops, as in a real split cell.
+
+\emph{Scale.} Two complete, isolated instances of the stack run in parallel
+on one host, each in its own network, mount and PID namespaces with its radio
+threads pinned to dedicated cores. They are independent single-cell
+experiments, not cooperating DUs.
+
+%% ============================================================== IV
+\section{System and Channel Modelling}\label{sec:model}
+
+\subsection{Access Channel}\label{sec:access}
+The large-scale loss between the UAV and robot $i$ combines 3GPP
+TR~38.901~\cite{3gpp38901} and ITU-R models:
+\begin{equation}\label{eq:pl}
+L_i = L_{\mathrm{sc}}(d_{2\mathrm{D}},d_{3\mathrm{D}},h_{\mathrm{BS}},h_{\mathrm{UT}};\ell_i)
+      + L_{\mathrm{diff}} + L_{\mathrm{O2I}} + L_{\mathrm{veg}} + X_{\sigma},
+\end{equation}
+where $\ell_i$ is the LoS state, $h_{\mathrm{BS}}$ the UAV's height above
+ground and $h_{\mathrm{UT}}=1.5$\,m.
+\begin{itemize}
+\item \emph{Scenario} ($L_{\mathrm{sc}}$, TR~38.901 Table~7.4.1-1): RMa in
+rural, hilly and forest terrain; in urban terrain UMa while the UAV is above
+the 90th-percentile rooftop height and UMi street canyon below it.
+\item \emph{LoS state}: decided from the world geometry (the site-specific
+option of TR~38.901), not from LoS-probability tables fitted to ground
+masts. A ray that crosses a building, a terrain profile with more than 6\,dB
+of diffraction loss, or more than 10\,dB of vegetation loss makes the link
+NLoS.
+\item $L_{\mathrm{diff}}$: ITU-R P.526 Bullington diffraction over the
+terrain profile~\cite{itup526}.
+\item $L_{\mathrm{O2I}}$: TR~38.901 outdoor-to-indoor loss,
+$\mathrm{PL}_{\mathrm{tw}}+0.5\,d_{\mathrm{in}}$, with the indoor distance
+measured along the ray. Collapsed buildings use the low-loss wall model, as
+a collapsed shell is open, plus a rubble loss
+$L_{\mathrm{rub}}\in\{0,30\}$\,dB.
+\item $L_{\mathrm{veg}}$: ITU-R P.833~\cite{itup833} excess loss for the
+ray's length $d_v$ inside tree crowns,
+$A_m\bigl(1-e^{-\gamma d_v/A_m}\bigr)$ with $A_m=0.18f_{\mathrm{MHz}}^{0.752}$
+and $\gamma=0.4$\,dB/m \verify; at 3.3\,GHz this extrapolates the underlying
+measurements.
+\item $X_\sigma$: log-normal shadowing with the scenario's standard
+deviation, correlated over the robot's displacement $\Delta$ as
+$X_k=\rho X_{k-1}+\sqrt{1-\rho^2}\,\sigma W_k$, $\rho=e^{-\Delta/d_{\mathrm{corr}}}$.
+\end{itemize}
+Small-scale fading is flat Rician with the scenario's K-factor (7\,dB RMa,
+9\,dB UMa/UMi \verify) under LoS and Rayleigh under NLoS, evolving as a
+first-order autoregressive process updated every $T=1$\,ms,
+\begin{equation}\label{eq:fading}
+h_k = J_0(2\pi f_D T)\,h_{k-1} + \sqrt{1-J_0^2(2\pi f_D T)}\;w_k,
+\end{equation}
+with $f_D$ the Doppler shift for the combined speed of robot and UAV
+(floored at 1\,Hz). The 38.901 scenarios are fitted to terrestrial base
+stations; applied at UAV heights they are approximations, not site-specific
+predictions. With a 30\,dBm gNB, 0\,dBi antennas, 38.2\,MHz occupied
+bandwidth and a 7\,dB UE noise figure, the downlink SNR is
+$\gamma_i\approx121.2-L_i$\,dB; the uplink is taken as 5\,dB weaker.
+
+\subsection{Mapping onto the Emulated Radio}\label{sec:calib}
+An emulated modem does not decode at the SNR of a commercial one, so we
+measured the OAI UE directly. With the channel bridge stopped, one robot's
+RFsim attenuation $L_e$ was held at fixed levels and C2 was measured through
+its network namespace for 45\,s (Table~\ref{tab:calib}). An attached UE holds
+the link up to $L_e\approx28$\,dB under slow Rician fading and fails at
+31\,dB, but after losing synchronisation it re-acquires the cell only at
+$L_e\leq10$\,dB without fading and $\leq5$\,dB with Rician fading
+($K=7$\,dB): re-acquisition is about 20\,dB harder than holding the link,
+whereas a 3GPP UE detects the SSB near $-6$\,dB SNR.
+
+\begin{table}[t]
+\caption{C2 Loss of the OAI UE Versus RFsim Attenuation $L_e$ (45\,s)}\label{tab:calib}
+\centering\footnotesize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Channel & 20\,dB & 25\,dB & 28\,dB & 31\,dB \\
+\midrule
+Rician $K{=}7$\,dB, slow & 0\% & 0\% & 0\% & 100\% \\
+Rayleigh, $f_D=16$\,Hz & 0.4\% & 81\% & -- & -- \\
+Rician $K{=}3$\,dB, $f_D=16$\,Hz & 0\% & 98.5\% & -- & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The bridge maps the modelled loss to attenuation as
+$L_e^{\mathrm{DL}}=[L_i-96]_0^{45}$ and $L_e^{\mathrm{UL}}=[L_i-91]_0^{45}$\,dB
+(brackets denote clipping), smoothed by an exponential average
+($\alpha=0.3$); RFsim adds the small-scale fading. This places the measured
+28\,dB holding limit at a modelled SNR of about $-3$\,dB. Three platform
+mechanisms are part of the evaluated configuration and are common to all
+runs. (i)~\emph{Synchronisation assist}: a UE that has lost sync while its
+modelled attenuation is at most 28\,dB, i.e., where an attached UE would hold
+the link, receives a clean 5\,dB channel until it re-syncs plus 5\,s
+(at most 60\,s), compensating the re-acquisition artefact above.
+(ii)~\emph{Watchdog}: a failed UE process, or a UE searching for more than
+600\,s while eligible for assist, is restarted. (iii)~\emph{RLC buffer cap}:
+UE transmit buffers are capped at 300\,kB, about 1\,s of traffic, so that
+minutes of stale data do not queue inside the UE after a fade. Their
+individual effect on outage duration is not isolated, and the mapping is not
+calibrated against a commercial modem.
+
+\subsection{Midhaul}\label{sec:midhaul}
+The midhaul is a 5.8\,GHz licence-exempt point-to-point link with a 40\,MHz
+channel, 20\,dBm per side, a 3\,dBi omnidirectional antenna on the UAV, a
+14\,dBi tracking panel on a 3\,m mast, and a 7\,dB noise figure. Its loss is
+free space plus the world's excess loss on the ray: P.526 terrain
+diffraction, P.833 vegetation, and 20\,dB per building crossed. These are our
+modelling assumptions. The SNR $\gamma_{\mathrm{mh}}$ selects the highest
+IEEE 802.11ac MCS (two spatial streams, long guard
+interval)~\cite{ieee80211ac} whose threshold it meets, and the capacity is
+\begin{equation}
+C_{\mathrm{mh}}(t)=0.65\,R_{\mathrm{PHY}}\bigl(\gamma_{\mathrm{mh}}(t)\bigr).
+\end{equation}
+Packet loss is zero above the MCS0 threshold plus 2\,dB and rises linearly
+to 100\% at the threshold minus 2\,dB; the one-way delay is 2\,ms plus
+propagation and queueing. We report time below $\gamma_{\min}=18$\,dB, a
+13\,dB margin over the lowest MCS, as a conservative operating reference; it
+is not an outage definition.
+
+\subsection{Flight}\label{sec:flight}
+The UAV is commanded with position waypoints, which PX4 tracks with its own
+controllers, wind disturbance and failsafes. Moves are split into legs of at
+most 30\,m. Before each leg the ground along its straight path is sampled;
+if the UAV would pass less than 20\,m above it, it first climbs vertically to
+clear the highest point by 20\,m. Height targets are given above the local
+ground from the world's elevation grid. Battery drain is modelled.
+
+%% ============================================================== V
+\section{Experimental Methodology}\label{sec:method}
+
+\subsection{Traffic}
+Each robot carries the traffic of a SAR platform: 64-byte C2 commands from
+the ground at 100\,Hz, echoed by the robot, with one-way delivery and delay
+measured at the robot; 10\,Hz JSON telemetry; 10\,Hz compressed LiDAR scans
+of 360 ranges; 10\,Hz 8-bit JPEG thermal frames; and uplink video. The video
+replays the frame sizes of real drone rescue footage, the MOBDrone
+dataset~\cite{cafarelli2022mobdrone}, encoded once per rate in an eight-rung
+H.264 ladder (0.48--8.06\,Mb/s achieved), in RTP-like UDP packets; decoded
+picture quality is not assessed. A delay-based controller at the robot
+adapts the rate between 50\,kb/s and the top rung from receiver feedback. A
+delay-adaptive shaper caps only the video flow, while C2, telemetry and
+sensor flows bypass it with strict priority; this is application-level
+prioritisation, not separate 5G QoS flows.
+
+\subsection{Duty-Readiness}
+Robot $i$ is \emph{duty-ready} in second $t$, $r_i(t)=1$, if and only if all
+requirements of Table~\ref{tab:req} hold. C2 follows the nearest 3GPP
+analogue, the UAV C2 requirements of TS~22.125 and
+TR~36.777~\cite{3gpp22125,3gpp36777}; the other requirements are design
+choices, as no standard defines them for SAR robots. C2 delivery uses a
+rolling 10\,s window, which is needed to resolve 99.9\% at 100 messages per
+second. The primary metric is the share of time in which \emph{all} robots
+are ready,
+\begin{equation}\label{eq:rall}
+R_{\mathrm{all}}=\frac{1}{T}\sum_{t=1}^{T}\prod_{i=1}^{N}r_i(t),
+\end{equation}
+since one stranded robot is a failed team member. We also report the share
+of time with at least three robots ready ($R_{\geq3}$), the worst robot's
+ready share and the longest outage of any robot. Failing full readiness does
+not imply losing C2; Section~\ref{sec:results} separates the two.
+
+\begin{table}[t]
+\caption{Duty-Readiness Requirements (Default Setting)}\label{tab:req}
+\centering\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Service & Requirement \\
+\midrule
+C2 (downlink) & delivery $\geq99.9\%$ (10\,s window), p95 delay $\leq50$\,ms \\
+Telemetry & age of information $\leq1$\,s \\
+LiDAR, thermal & each delivery $\geq95\%$ \\
+Video (uplink) & goodput $\geq0.48$\,Mb/s, frames delivered $\geq95\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Worlds and Missions}
+\begin{figure*}[t]
+\centering\setlength{\tabcolsep}{1pt}
+\begin{tabular}{ccccc}
+\includegraphics[width=0.196\textwidth]{w_rural_oblique.jpg} &
+\includegraphics[width=0.196\textwidth]{w_hilly_oblique.jpg} &
+\includegraphics[width=0.196\textwidth]{w_urban_oblique.jpg} &
+\includegraphics[width=0.196\textwidth]{w_urban_collapsed2.jpg} &
+\includegraphics[width=0.196\textwidth]{w_forest_oblique.jpg} \\
+\footnotesize (a) Rural & \footnotesize (b) Hilly & \footnotesize (c) Urban &
+\footnotesize (d) Damaged: collapsed building & \footnotesize (e) Forest
+\end{tabular}
+\caption{The Gazebo worlds: (a)--(c), (e) whole site from an oblique view;
+(d) one of the five collapsed buildings that the robots enter in the damaged
+condition.}\label{fig:worlds}
+\end{figure*}
+
+Four Gazebo worlds give six conditions (Fig.~\ref{fig:worlds}):
+\begin{itemize}
+\item \emph{rural}: $700\times700$\,m flat farmland with four houses and
+scattered trees (open, mostly LoS);
+\item \emph{hilly}: $800\times800$\,m generated relief of about 126\,m with
+scattered conifers (terrain diffraction);
+\item \emph{urban}: $600\times600$\,m town of 80 buildings up to 24\,m
+(building blockage);
+\item \emph{damaged}: the urban world, with robots inside five collapsed
+buildings, at $L_{\mathrm{rub}}=0$ and 30\,dB; at 0\,dB an indoor robot can be
+reached from some UAV positions, at 30\,dB from none;
+\item \emph{forest}: $500\times500$\,m mixed oak and pine forest of about
+4\,500 trees around a clearing (vegetation loss).
+\end{itemize}
+Robots move like legged robots or rescuers on foot, at 1.5\,m/s on the flat,
+slowed on slopes by Tobler's hiking function~\cite{tobler1993}. In rural,
+hilly and forest terrain the team sweeps a half-disc, each robot covering a
+$45^\circ$ slice in outward arcs 50\,m apart; in urban terrain the robots
+patrol the street grid; in the damaged condition they walk to collapsed
+buildings, enter to the casualty, triage for 180\,s and move on. All
+randomness (direction, routes, building order, shadowing) derives from the
+run's seed.
+
+\subsection{Deployment Strategies and Campaign}
+We compare the two deployments that need no model of the site:
+\begin{itemize}
+\item \emph{B0, hover}: the UAV holds 40\,m above the launch point;
+\item \emph{B1, centroid following}: the UAV tracks the centroid of the
+robots' GPS positions at 40\,m above ground.
+\end{itemize}
+Neither checks the midhaul. Each strategy flies five seeds of 20\,min in
+each condition. Seeds are paired across strategies, so in a given condition
+and seed the robots follow identical paths with identical shadowing. Each
+mission starts from a fresh bring-up of the full stack, and the first 20\,s
+are discarded.
+
+Every mission is validated automatically: the mission process must exit
+normally, at least 90\% of the planned seconds must be logged, the channel
+bridge must have applied updates throughout, and the UE namespaces and
+tunnels are checked at bring-up. A mission that fails, or that a platform
+fault interrupted, is excluded with its reason recorded and repeated under
+the same seed; its logs are kept. Propagation-induced service failures are
+valid outcomes. Three baseline missions were repeated: two damaged-urban
+missions flown with a superseded, high-loss wall model for collapsed
+buildings (with it, no UAV position could reach an indoor robot; the change
+applied to both strategies) and one interrupted by a host out-of-memory
+fault. The analysis covers 60 valid missions (20\,h); readiness recomputed
+from the logged measurements matches the logged flag in every one of their
+283\,440 robot-seconds.
+
+\emph{Decision rule.} Fixed before the campaign: in each condition we take
+the per-seed paired difference B1$-$B0 in $R_{\mathrm{all}}$ and declare a
+difference only if the 95\% bootstrap confidence interval of its mean
+(10\,000 resamples over seeds) excludes zero; otherwise it is \emph{not
+established}. Per-condition verdicts are exploratory and no pooled claim is
+made. The analysis is repeated under a strict setting (C2 p99 $\leq50$\,ms,
+AoI $\leq0.5$\,s, sensors $\geq99\%$), a loose setting (C2 $\geq99\%$ with
+p95 $\leq100$\,ms, AoI $\leq2$\,s, sensors $\geq90\%$) and an on-time video
+setting (mean video latency $\leq1$\,s).
+
+%% ============================================================== VI
+\section{Results and Discussion}\label{sec:results}
+
+\begin{table*}[t]
+\caption{Baseline Results per Condition (Five Paired Seeds; Means, $R_{\mathrm{all}}$ with $\pm$ s.d.)}\label{tab:main}
+\centering\footnotesize
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{$R_{\mathrm{all}}$ (\%)} & B1$-$B0 (pp) & \multicolumn{2}{c}{$R_{\geq3}$ (\%)} & \multicolumn{2}{c}{Worst robot (\%)} & \multicolumn{2}{c}{Longest outage (s)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){5-6}\cmidrule(lr){7-8}\cmidrule(l){9-10}
+Condition & B0 & B1 & mean [95\% CI] & B0 & B1 & B0 & B1 & B0 & B1 \\
+\midrule
+Rural        & $88.0\pm4.0$  & $80.7\pm21.5$ & $-7.3$ [$-28.8$, $6.9$]   & 98.9 & 99.3 & 92.8 & 84.8 & 32  & 158 \\
+Hilly        & $73.6\pm15.3$ & $58.6\pm26.3$ & $-14.9$ [$-35.5$, $5.6$]  & 94.6 & 80.9 & 81.9 & 62.2 & 185 & 422 \\
+Urban        & $15.9\pm2.1$  & $22.9\pm9.0$  & $+6.9^{*}$ [$0.7$, $14.2$] & 44.3 & 60.2 & 46.4 & 50.2 & 352 & 344 \\
+Forest       & $11.6\pm4.0$  & $27.4\pm4.2$  & $+15.8^{*}$ [$9.0$, $21.4$] & 26.1 & 47.7 & 23.9 & 37.0 & 571 & 340 \\
+Damaged, 0\,dB  & $18.2\pm7.5$ & $26.3\pm4.8$ & $+8.1^{*}$ [$2.5$, $13.7$] & 57.0 & 66.3 & 50.8 & 55.8 & 368 & 299 \\
+Damaged, 30\,dB & $7.4\pm2.2$  & $7.9\pm1.3$  & $+0.5$ [$-0.9$, $1.9$]   & 21.9 & 22.7 & 29.0 & 28.4 & 408 & 399 \\
+\bottomrule
+\multicolumn{10}{@{}l}{\footnotesize $^{*}$\,95\% paired-bootstrap CI excludes zero (established). Differences use unrounded per-seed values.}
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_baseline}
+\caption{(a) $R_{\mathrm{all}}$ per condition; bars are means, dots are
+seeds, and lines join the two strategies' missions on the same seed.
+(b) Hilly seed~4: midhaul SNR (10\,s moving average; dashed: 18\,dB
+reference) and number of robots ready. Following the team behind a ridge,
+B1 loses the midhaul after 4\,min and the whole team with it.}
+\label{fig:baseline}
+\end{figure*}
+
+\subsection{Environment Dominates Availability}
+Table~\ref{tab:main} and Fig.~\ref{fig:baseline}(a) show that the
+environment sets the level of service far more than the strategy. Hovering
+keeps all four robots ready $88.0\%$ of the time in rural terrain and
+$73.6\%$ in hilly terrain, but only $15.9\%$ in urban terrain and $11.6\%$
+in forest. With 30\,dB rubble both strategies stay below 8\% and are
+indistinguishable ($+0.5$\,pp, CI $[-0.9, 1.9]$): when the robots are
+inside, no position above the site serves them, which confirms that the
+condition behaves as designed. The gap between $R_{\geq3}$ and
+$R_{\mathrm{all}}$ shows the cost of the team-level view: in urban terrain
+under B0, at least three robots are ready $44.3\%$ of the time but all four
+only $15.9\%$.
+
+\subsection{Following Helps Where Obstruction Dominates}
+Following the team is established as better in forest ($+15.8$\,pp, CI
+$[9.0, 21.4]$, higher in all five seeds), urban terrain ($+6.9$\,pp,
+$[0.7, 14.2]$) and the 0\,dB damaged condition ($+8.1$\,pp, $[2.5, 13.7]$).
+In forest it also lifts the worst robot from $23.9\%$ to $37.0\%$ and cuts
+the mean longest outage from 571 to 340\,s. Staying close to the team plausibly
+shortens the path through tree crowns and walls. Even so, the team is
+fully ready less than 30\% of the time in forest and urban terrain under
+either strategy: proximity alone does not deliver the service.
+
+\subsection{Following Fails in Open Terrain}
+In rural and hilly terrain the mean difference is negative but not
+established ($-7.3$ and $-14.9$\,pp), because it comes from a few large
+failures rather than a consistent loss (Fig.~\ref{fig:baseline}(a)). In
+rural seed~4 ($-49.6$\,pp) and hilly seed~2 ($-47.7$\,pp) a single robot was
+out for about 600\,s, whereas under hovering no robot on the same seed was
+out for more than 16\,s: the centroid moved away from a robot that the
+launch point served. In hilly seed~4 ($-40.3$\,pp) the UAV followed the team behind
+a ridge, the midhaul fell below 18\,dB after about 4\,min, and it was down
+for $754$\,s in total (Fig.~\ref{fig:baseline}(b)). Every robot was cut off
+for the rest of the mission ($R_{\mathrm{all}}=18.2\%$), although the access
+links themselves were short; B1 also flew 4.6\,km chasing the team. This is
+the failure mode specific to a split aerial RAN: reducing access distance is
+useless if the CU--DU transport crosses obstructed terrain.
+
+\subsection{Cost and the Midhaul}
+Per 20-min mission, B0 flew $68$\,m of station-keeping in wind and B1
+$922$\,m. B0's midhaul SNR never fell below $29.7$\,dB. B1's fell below the
+18\,dB reference in 14 of 30 missions, $115$\,s per mission on average: in
+four missions each in urban terrain and in both damaged conditions, where the
+ray to the ground station crosses buildings, and once each in forest and
+hilly terrain. It was lost once, in hilly seed~4. A deployment policy that
+moves the cell must therefore treat the midhaul as a constraint, measured in
+flight, and not only the access links.
+
+\subsection{Which Services Fail}
+Recomputing readiness per requirement over all non-ready robot-seconds of
+both strategies shows that video delivery is the requirement most often
+violated: it fails in $93.3\%$ of them (from $83.9\%$ in rural terrain to
+$98.0\%$ with 30\,dB rubble). C2 fails in $61.8\%$, telemetry age in
+$40.2\%$ and sensor delivery in $41.8\%$. In $34.7\%$ of non-ready
+robot-seconds video is the \emph{only} failing service; this share is
+highest where links are good (rural $69.3\%$, urban $48.0\%$) and lowest
+where they are bad (hilly $16.7\%$, 30\,dB rubble $23.4\%$, where outages
+take everything down). A non-ready robot is thus often still controllable,
+and an operator needs the per-service view as well as the team metric.
+
+\subsection{Sensitivity}
+Under the strict, loose and on-time-video settings, every B1$-$B0 verdict is
+unchanged. The forest gain shrinks under strict thresholds ($+4.8$\,pp, CI
+$[1.8, 6.9]$) but remains established, so much of it lies in seconds that
+meet the default but not the strict requirements.
+
+\subsection{Implications for Service Management}
+The results suggest three requirements for managing an aerial split-RAN cell
+in a SAR mission. First, monitoring must be team-level and per service:
+coverage, mean throughput or even $R_{\geq3}$ would have hidden most of the
+failures above. Second, the transport is part of the service: midhaul SNR
+must be measured continuously and enforced as a placement constraint, and a
+midhaul fault must be distinguished from a UE fault, since it removes every
+robot at once. Third, neither fixed rule is safe everywhere: hovering wins
+in open terrain, following wins under obstruction, and following fails
+catastrophically in a few missions. A placement controller must observe the
+service it delivers and the midhaul it depends on, without knowing the
+terrain in advance.
+
+\subsection{Limitations}
+The propagation, fading and midhaul models are abstractions, not field
+measurements, and several parameters are our assumptions. The emulated UE
+re-acquires a cell far less readily than a commercial modem; the assist,
+watchdog and buffer cap that compensate are applied to every run, but their
+effect on outage length is not isolated. Five paired seeds give wide
+intervals, and the open-terrain results rest on one or two missions. The
+cell is single, the robot paths are predefined, and video is assessed by
+packet and frame delivery, not picture quality.
+
+%% ============================================================== VII
+\section{Conclusion and Future Work}\label{sec:conclusion}
+We presented an end-to-end split-RAN 5G emulation platform for a four-robot
+SAR team and evaluated hovering and centroid following with a team-level
+duty-readiness metric over five paired seeds in six conditions. Following
+the team improved full-team readiness under foliage and building obstruction
+but stranded robots in open terrain, and once lost the midhaul and the whole
+team; video failed first, while C2 often survived. Future work, to be
+reported in a journal extension, uses this platform to learn a terrain-blind
+placement controller that predicts each robot's readiness from measurable
+radio and service indicators and enforces a measured-midhaul constraint. We
+also plan to replace the statistical channel with ray tracing and to
+validate the platform in the field with an SDR-based CU/DU and real robots.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+\end{document}

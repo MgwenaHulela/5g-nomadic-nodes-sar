@@ -1,0 +1,82 @@
+{
+ "features": [
+  "d2_cur",
+  "d3_cur",
+  "elev_cur",
+  "d2_cand",
+  "d3_cand",
+  "elev_cand",
+  "cand_h_above_robot",
+  "ul_snr_db",
+  "ul_bler",
+  "ul_mcs",
+  "cqi",
+  "ph_db",
+  "ul_retx",
+  "c2_deliv",
+  "c2_p95",
+  "c2_dl_p95",
+  "aoi_ms",
+  "vid_mbps",
+  "ready_now"
+ ],
+ "n": 185600,
+ "terrains": {
+  "sar_g3_forest": {
+   "auc": 0.926,
+   "brier": 0.095,
+   "acc": 0.866,
+   "auc_ready_now": 0.801,
+   "auc_not_ready": 0.94
+  },
+  "sar_g3_hilly": {
+   "auc": 0.834,
+   "brier": 0.09,
+   "acc": 0.887,
+   "auc_ready_now": 0.616,
+   "auc_not_ready": 0.925
+  },
+  "sar_g3_rural": {
+   "auc": 0.595,
+   "brier": 0.039,
+   "acc": 0.965,
+   "auc_ready_now": 0.554,
+   "auc_not_ready": 0.745
+  },
+  "sar_g3_urban": {
+   "auc": 0.883,
+   "brier": 0.088,
+   "acc": 0.891,
+   "auc_ready_now": 0.72,
+   "auc_not_ready": 0.92
+  },
+  "sar_g3_urban_dmg": {
+   "auc": 0.944,
+   "brier": 0.085,
+   "acc": 0.891,
+   "auc_ready_now": 0.708,
+   "auc_not_ready": 0.965
+  }
+ },
+ "importance_gain_pct": {
+  "vid_mbps": 60.2,
+  "ready_now": 12.9,
+  "ul_mcs": 7.0,
+  "elev_cand": 3.3,
+  "c2_dl_p95": 2.8,
+  "c2_p95": 2.1,
+  "cand_h_above_robot": 1.5,
+  "c2_deliv": 1.4,
+  "elev_cur": 1.3,
+  "d2_cand": 1.1,
+  "d2_cur": 1.0,
+  "ul_bler": 1.0,
+  "d3_cur": 1.0,
+  "aoi_ms": 1.0,
+  "cqi": 0.8,
+  "ul_retx": 0.8,
+  "d3_cand": 0.7,
+  "ul_snr_db": 0.3,
+  "ph_db": 0.1
+ }
+}

@@ -1,0 +1,28 @@
+\begin{abstract}
+Ground robots sent into a disaster site need command, telemetry and sensor
+links that the terrestrial network may no longer provide. A 5G base station
+carried by an unmanned aerial vehicle (UAV) can bring a private cell to the
+team, but where the UAV flies decides which robots can work. We study the
+placement of a UAV-mounted 5G cell, split at the F1 interface so that only
+the distributed unit flies, serving a team of four search-and-rescue
+robots. We define \emph{duty-readiness}, a service-level metric that
+combines one-way command-and-control delivery and delay from 3GPP UAV
+requirements with telemetry age of information and sensor and video
+delivery. Placement is posed as maximising the share of time that all
+robots are ready at once, subject to the midhaul radio that connects the
+airborne unit to the ground. We evaluate placement on an emulation platform
+that couples OpenAirInterface over an emulated midhaul, Open5GS, PX4 flight
+control and worlds governed by 3GPP TR~38.901 and ITU-R models. Measuring
+the emulated UE, we find that it re-acquires a lost cell only 20--25~dB
+above the level at which it holds one; we give a link-budget mapping and a
+disclosed compensation that keep this artefact from deciding the results.
+Across six conditions and three paired seeds, following the robots'
+centroid raised the share of time that all robots were ready by 12 to 20
+points in urban and forest terrain and made no established difference
+elsewhere; in hilly terrain it once stranded a robot the hover position had
+served. \todo{AI and oracle results, after the AI runs; update to five seeds.}
+\end{abstract}
+
+\begin{IEEEkeywords}
+UAV base station, 5G NR, search and rescue, multi-robot communications, CU/DU split, OpenAirInterface
+\end{IEEEkeywords}

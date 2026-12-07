@@ -1,0 +1,194 @@
+\section{Emulation Platform}\label{sec:platform}
+
+\subsection{Protocol Stack and Flight}
+
+The radio is a real software 5G stack. The OpenAirInterface (OAI)
+gNB~\cite{nikaein2014oai} runs as a CU and DU joined by F1, and four OAI
+UEs connect through the OAI radio-frequency simulator, which carries
+time-domain IQ samples between the processes. The core network is Open5GS
+2.8.0~\cite{open5gs}. The cell operates in band n78 at 3319.68~MHz (SSB
+ARFCN 621312) with 30~kHz subcarrier spacing and 106 PRBs, a 5~ms TDD
+pattern of 5 downlink and 4 uplink slots, and a single antenna at each end.
+Each UE's tunnel interface lives in its own Linux network namespace, so that
+all robot traffic in both directions crosses the emulated air interface.
+
+The UAV is a PX4~\cite{meier2015px4} x500 quadrotor in software-in-the-loop,
+flown in offboard mode in a 5~m/s wind. Battery drain is modelled, with
+swaps at 25\,\% charge. The robots, the UAV and the worlds run in Gazebo
+Harmonic~\cite{gazebo}. A channel bridge reads the poses every 0.5~s,
+computes (\ref{eq:pl}) for every link, and applies the result and the
+fading parameters of (\ref{eq:fading}) through each modem's channel model
+at run time. The midhaul model of Section~\ref{sec:midhaul} drives a
+\texttt{netem} queue on the F1 and MAVLink traffic (delay, rate and loss),
+updated on the same tick. Two complete, isolated instances of the stack run
+in parallel on one host, each in its own network, mount and PID
+namespaces, with the radio threads pinned to dedicated cores.
+
+\subsection{Worlds and Missions}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_worlds.jpg}
+\caption{The worlds, rendered by Gazebo: (a) rural farmland, (b) hilly
+relief with scattered conifers, (c) urban town of 80 buildings, (d) a
+collapsed building of the damaged world, and (e) mixed oak and pine forest
+around a clearing.}\label{fig:worlds}
+\end{figure*}
+
+Five worlds implement the scenarios of Section~\ref{sec:channel}
+(Fig.~\ref{fig:worlds}):
+\begin{itemize}
+\item rural, a $700\times700$~m farmland;
+\item hilly, an $800\times800$~m generated relief;
+\item urban, a $600\times600$~m town of 80 buildings;
+\item damaged, the urban world with collapsed buildings;
+\item forest, a $500\times500$~m mixed oak and pine forest.
+\end{itemize}
+Robots move as legged robots or rescuers on foot, at 1.5~m/s on the flat,
+slowed on slopes by Tobler's hiking function~\cite{tobler1993}. Each world
+has a mission:
+\begin{itemize}
+\item \emph{sweep} (rural, hilly, forest): the team searches one half-disc
+region; each robot covers a $45^\circ$ slice in outward arcs 50~m apart.
+\item \emph{streets} (urban): random patrols of the street grid.
+\item \emph{damaged}: robots walk to collapsed buildings, enter to the
+casualty, triage for 180~s, and move on.
+\end{itemize}
+All randomness (search direction, routes, building order) derives from the
+run's seed, so the same seed reproduces the same robot paths in every arm.
+
+\subsection{Traffic}
+
+Each robot carries the traffic of a SAR platform:
+\begin{itemize}
+\item C2: 64-byte commands from the ground at 100~Hz, echoed by the robot.
+One-way delivery and delay are measured at the robot.
+\item Telemetry: 10~Hz JSON with pose, speed, heading, IMU and GPS.
+\item LiDAR: 10~Hz scans of 360 ranges, float16, compressed.
+\item Thermal: 10~Hz 8-bit JPEG frames.
+\item Video: real search-and-rescue footage, rate-adaptive (below).
+\end{itemize}
+
+\textit{Video.} The footage is the MOBDrone
+dataset~\cite{cafarelli2022mobdrone}: 66 clips filmed from a drone over
+the sea for man-overboard rescue, released under CC~BY~4.0. We concatenated
+them (105{,}236 frames, 70~min) at $1920\times1012$ pixels and 25~frames/s
+and encoded them once per rate with H.264 (NVIDIA NVENC, low-latency tuning,
+no B-frames, VBR with a 2$\times$ peak and a 1~s buffer, a single key frame
+per clip). The eight rungs of this ladder have nominal rates of 0.25 to
+8~Mb/s; the encoder achieved means of 0.48 to 8.06~Mb/s on this footage.
+The rungs are frame-aligned, so a sender can switch rung on any frame.
+Each robot replays the ladder from its own offset, so the robots' key frames
+do not coincide. Every frame is sent at the size the encoder produced for
+it at the chosen rung, in UDP packets of at most 1200~bytes that carry a
+frame number, a packet index and a send timestamp, as an RTP video flow
+would; the payload bytes themselves are not the video. The ground station
+measures goodput, frame delivery and one-way delay per frame.
+
+The rate is chosen at the robot by a delay-based controller of the kind
+used by real-time video senders. The receiver reports the one-way delay of
+the video's own packets, and the queueing delay is that delay minus its
+minimum over the last 60~s. Above 150~ms of queueing delay, or after 1~s
+without feedback, the rate is cut by 30\,\% and held for 2~s. Below
+50~ms it rises every 2~s, doubling until the first cut and by 8\,\%
+thereafter. The rate stays between 50~kb/s and the top rung; below the
+lowest rung the sender drops frames to match it. The controller uses only
+what a real sender knows, never the simulated channel.
+At the robot, a delay-adaptive uplink shaper caps the video flow only
+(between 50~kb/s and 12~Mb/s), while the mission-critical flows bypass it
+with strict priority, as a prioritised 5G QoS flow would. Without a shaper,
+the C2 acknowledgements queued behind video inside the UE. A first version
+that capped \emph{all} traffic deadlocked: in a deep fade the cap fell below
+the ${\approx}200$~kb/s that the mission-critical flows need, the shaper's
+delay probes then stayed slow, and the cap never recovered. The sensor
+streams come from each robot's simulated sensors in the world.
+
+\subsection{Calibration of the Emulated Radio}\label{sec:calib}
+
+An emulated modem does not decode at the same SNR as a commercial one, so
+the link budget (\ref{eq:snr}) cannot be applied as is. We measured the
+OAI UE's behaviour directly. With the channel bridge stopped, we held one
+robot's emulated loss $L_e$ at fixed levels and measured C2 through its
+network namespace (Table~\ref{tab:calib}). The modem reports
+$\mathrm{SINR}\approx 40-L_e$~dB.
+
+\begin{table}[t]
+\caption{Measured OAI UE behaviour versus emulated loss $L_e$ (C2 loss over 45~s).}\label{tab:calib}
+\centering\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Channel & 20~dB & 25~dB & 28~dB & 31~dB \\
+\midrule
+Rician $K{=}7$~dB, slow fading & 0\,\% & 0\,\% & 0\,\% & 100\,\% \\
+Rayleigh, $f_D=16$~Hz & 0.4\,\% & 81\,\% & -- & -- \\
+Rician $K{=}3$~dB, $f_D=16$~Hz & 0\,\% & 98.5\,\% & -- & -- \\
+\bottomrule
+\end{tabular}\\[2pt]
+\parbox{\columnwidth}{\footnotesize After a sync loss, the UE re-acquired the
+cell without a restart only at $L_e\leq10$~dB (no fading) or $\leq5$~dB
+($K{=}7$~dB); it stayed lost at 15--25~dB.}
+\end{table}
+
+Two findings shape the calibration:
+\begin{itemize}
+\item \emph{Holding the link.} An attached UE holds the link up to
+$L_e\approx28$~dB under LoS fading, which is about 12~dB SINR. Losing LoS
+at walking-speed Doppler costs a plausible 5--8~dB.
+\item \emph{Re-acquiring the cell.} After it loses sync, the UE re-acquires
+the cell only 20--25~dB above that level. A 3GPP UE detects the SSB at
+around $-6$~dB SNR~\cite{3gpp38133} \verify. The gap is a property of the
+emulator, not of the radio being modelled.
+\end{itemize}
+
+We therefore map the link budget so that the emulator's decoding cliff
+falls where a real NR link's would. The hold limit $L_e=28$~dB is placed at
+$\gamma\approx-3$~dB \verify, which with $\gamma\approx121.2-L$ gives a real
+cliff at $L\approx124$~dB:
+\begin{equation}\label{eq:map}
+  L_e^{\mathrm{DL}} = \bigl[L_i - 96\bigr]_0^{45}~\text{dB},\qquad
+  L_e^{\mathrm{UL}} = \bigl[L_i - 91\bigr]_0^{45}~\text{dB},
+\end{equation}
+with no per-robot offsets, so that robots differ only by geometry. The
+emulated loss is smoothed by an exponential average ($\alpha=0.3$ per
+0.5~s tick). Fast fading (\ref{eq:fading}) is
+applied inside the emulator.
+
+The re-acquisition gap is compensated by a \emph{sync assist}. While a
+UE's log shows that it is searching for the cell \emph{and} its modelled
+mean loss is within the range that an attached UE holds ($L_e\leq28$~dB),
+both of its links are given a clean channel until it has re-synchronised,
+plus 5~s. The modelled channel is then restored. A UE that is searching in
+a true coverage hole gets no assistance, so its outage lasts as long as the
+hole does. The assist applies equally to every arm, and every activation is
+logged. % numbers: 3 paired seeds (16 Nov); update at 5 seeds
+Over the baseline runs it activated a mean of 20.1 times per 20-min run
+under B0 and 12.1 under B1 (Table~\ref{tab:cost}), mostly while robots were
+inside buildings or behind terrain. A watchdog relaunches a UE only if its
+process has died, or if it has searched for 600~s while eligible for the
+assist.
+
+A second artefact concerns buffering. OAI implements no PDCP discard timer
+and holds up to 10~MB per data bearer in RLC (five times that in
+acknowledged mode). After an outage the emulated UE therefore kept sending
+data that was minutes old, for minutes, which a fielded modem bounds with
+its discard timer~\cite{3gpp38323} \verify. We cap each UE data bearer's
+RLC transmit buffer at 300~kB, about 1~s of uplink, and leave the gNB
+unchanged. Data offered beyond the cap is dropped at the UE, as a full modem
+buffer would drop it.
+
+\subsection{Validity Checks}\label{sec:checks}
+% counts as of 16 Nov 17:00; update at the end of the campaign
+A run is analysed only if it reaches its full length and passes these
+checks: the channel bridge ran for the whole run; C2 round trips of tens of
+milliseconds show that traffic crossed the emulated air interface rather
+than a local loopback; the UAV stayed airborne; no sensor counter reports
+more messages delivered than sent; and each robot's duty-readiness
+recomputed from its raw KPIs matches the logged value in every second.
+Of the 61 missions completed so far, all passed. Eight were nonetheless
+excluded and rerun under the same seed: seven because the collapsed-building
+wall model changed after them (Section~\ref{sec:design}) and one because
+the host ran out of memory while it flew. A further 73 jobs failed during
+bring-up and never started a mission: 63 when a process leak exhausted the
+host's memory, 6 when a reboot launched an unpatched OAI build, 3 behind a
+stale flight-controller process and 1 transient. All were requeued, and the
+causes were fixed before the remaining runs.

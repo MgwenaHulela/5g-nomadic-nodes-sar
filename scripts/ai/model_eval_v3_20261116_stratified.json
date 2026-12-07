@@ -1,0 +1,72 @@
+{
+ "sar_g3_forest|1": {
+  "n": 17802,
+  "rate": 0.858,
+  "full": 0.801,
+  "kpi_only": 0.744,
+  "geom_only": 0.771
+ },
+ "sar_g3_forest|0": {
+  "n": 10038,
+  "rate": 0.231,
+  "full": 0.94,
+  "kpi_only": 0.936,
+  "geom_only": 0.682
+ },
+ "sar_g3_hilly|1": {
+  "n": 27274,
+  "rate": 0.928,
+  "full": 0.627,
+  "kpi_only": 0.671,
+  "geom_only": 0.558
+ },
+ "sar_g3_hilly|0": {
+  "n": 5206,
+  "rate": 0.369,
+  "full": 0.926,
+  "kpi_only": 0.917,
+  "geom_only": 0.711
+ },
+ "sar_g3_rural|1": {
+  "n": 17978,
+  "rate": 0.972,
+  "full": 0.563,
+  "kpi_only": 0.553,
+  "geom_only": 0.58
+ },
+ "sar_g3_rural|0": {
+  "n": 582,
+  "rate": 0.852,
+  "full": 0.735,
+  "kpi_only": 0.771,
+  "geom_only": 0.42
+ },
+ "sar_g3_urban|1": {
+  "n": 21743,
+  "rate": 0.908,
+  "full": 0.73,
+  "kpi_only": 0.591,
+  "geom_only": 0.736
+ },
+ "sar_g3_urban|0": {
+  "n": 6097,
+  "rate": 0.319,
+  "full": 0.923,
+  "kpi_only": 0.923,
+  "geom_only": 0.559
+ },
+ "sar_g3_urban_dmg|1": {
+  "n": 39346,
+  "rate": 0.858,
+  "full": 0.701,
+  "kpi_only": 0.618,
+  "geom_only": 0.675
+ },
+ "sar_g3_urban_dmg|0": {
+  "n": 39534,
+  "rate": 0.123,
+  "full": 0.965,
+  "kpi_only": 0.963,
+  "geom_only": 0.573
+ }
+}

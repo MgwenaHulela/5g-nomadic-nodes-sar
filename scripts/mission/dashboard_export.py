@@ -41,6 +41,8 @@ COND = {"rural": "Rural", "hilly": "Hilly", "urban": "Urban", "forest": "Forest"
 
 def exp_of(jobname):
     n = re.sub(r"^s\d_", "", jobname).split("_")[0]
+    if len(n) == 5 and n[0] == "6":       # rerun queued after E5 (29 Nov): 6 + original number
+        n = n[1:]
     return "E3b" if n.startswith("35") and len(n) == 4 else f"E{n[0]}"
 
 
@@ -108,7 +110,7 @@ def main():
         w = csv.writer(fh)
         w.writerow(cols)
         for _, r in df.sort_values("run_id").iterrows():
-            if r.verdict != "OK" or r.excluded or r.run_id not in done_jobs:
+            if r.verdict != "OK" or r.excluded or r.uav_crash or r.run_id not in done_jobs:
                 continue
             e, fin = done_jobs[r.run_id]
             w.writerow([r.run_id, e, COND.get(r.cond, r.cond), ARM.get(r.pol, r.pol), int(r.seed) - 1794300000,
