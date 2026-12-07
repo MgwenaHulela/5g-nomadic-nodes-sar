@@ -38,4 +38,4 @@
 - New: Table VII (\BzeroRows), Sec. "Does moving the cell help?", B0 in readiness.pdf and rubble.pdf (violet, slot 7), abstract/method/campaign table/conclusion updated to 540 missions.
 - Paper is now 12 pages (was 11). Backups of the pre-B0 state: paper/journal/results.bak_20261202_preB0, paper/journal/tnsm_v3.bak_20261202_preB0, scripts/mission/.*.bak_20261202_preB0.
 
-- 7 Dec 2026: a comment line in scripts/midhaul_shaper.py (a frozen file) was edited after the campaign; behaviour is unchanged, but its SHA-256 no longer matches FREEZE.json. The frozen version is in git commit efa87d1.
+- 7 Dec 2026: a comment line in scripts/midhaul_shaper.py (a frozen file) was edited after the campaign; behaviour is unchanged, but its SHA-256 no longer matches FREEZE.json. The exact frozen file set, verified against FREEZE.json (69/69), is archived in backups/git_prerewrite_20261207/frozen_files_j1.tar.gz for the data deposit.
