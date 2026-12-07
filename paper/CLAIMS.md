@@ -45,6 +45,8 @@ Claim 1 is the headline. Claims 2–4 state what learning can and cannot add on 
 
 **Verdict: holds weakly.** Skill is above chance but small (worst fold 0.538). Forest labels are pre-cap and therefore partly backlog (Q). The capacity ordering is strong on `radio_blind`, but on the trend-6 set at 60 s the MLPs win on pooled data while losing worst-fold. The text must report that exception.
 
+**Clean retrain (14 Nov, `retrain_clean.py`, 27 capped runs, 36,533 eligible cycles):** within seen terrains ROC 0.76–0.80 (held-out seed; RF/LightGBM best). Leave-one-terrain-out stays near chance: held-out forest 0.52–0.58 for every model; held-out open field 0.27–0.41 for MLPs and L2, 0.74 for L1. L1 keeps the best worst fold (0.563). Claim 2 holds: clean labels improve in-terrain skill, not transfer.
+
 ## Claim 3: the model does not recover the terrain dependence of altitude
 
 **Claim.** The measured altitude effect differs strongly between open field and forest. The same contrast, computed from the terrain-blind model's risk estimates, is indistinguishable from zero. The model therefore cannot choose altitude.

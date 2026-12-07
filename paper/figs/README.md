@@ -20,7 +20,7 @@ for f in fig_rtt fig_cap_arms fig_capacity fig_altitude fig_arms_seeds tab_stati
 | Fig. 3 `fig_cap_arms.pdf` | `fig_cap_arms.py` | `logs/capped_forest_flyoff_20261112_002402_summary.csv` | C1 |
 | Fig. 4 `fig_capacity.pdf` | `fig_capacity.py` | `logs/ml/phase2c_model_class.csv` (n = 38,303 block, 20 s) | C2 |
 | Table 3 `tab_contrasts.tex` | `tab_contrasts.py` | `logs/ml/phase4b_interactions.csv`, `phase4c_timebase.csv`, `phase4d_interactions.csv` | C3 |
-| Fig. 5 `fig_arms_seeds.pdf` | `fig_arms_seeds.py` | `*_runs.csv` runner lists + campaign CSVs | C4 — **partial: forest seed 1 only, open field 0 runs; regenerate after `run_final_repeats.sh`** |
+| Fig. 5 `fig_arms_seeds.pdf` | `fig_arms_seeds.py` | `*_runs.csv` runner lists + campaign CSVs | C4 — all 24 runs (3 seeds × 4 arms × 2 worlds) |
 | Fig. 6 `fig_altitude.pdf` | `fig_altitude.py` | 4 capped forest campaign CSVs | C4 |
 
 ## Appendix

@@ -57,7 +57,40 @@ $+0.184$, $+0.167$ and $+0.117$.
 
 \section{Reproducibility}
 \label{app:repro}
-\todo{Step 9: map every result to script, data file and command}
+Code, analysis scripts and the paper's figure scripts are on branch
+\texttt{ml-predictive-layer} of the project repository,
+\url{https://github.com/MgwenaHulela/5g-nomadic-nodes-sar}. Run data (about 16\,GB) is archived separately. Every figure and
+table is regenerated from the repository root with
+\texttt{python3 paper/figs/<name>.py}, which reads only files under
+\texttt{logs/}; original logs are never edited. Table~\ref{tab:repro} maps each
+result to its script and data.
+
+\begin{table*}[t]
+\centering
+\caption{Where each result comes from (paths under \texttt{logs/}).}
+\label{tab:repro}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.20\textwidth}p{0.36\textwidth}p{0.40\textwidth}@{}}
+\toprule
+Result & Script & Data \\
+\midrule
+C1: RTT, Fig.~\ref{fig:rtt} & \texttt{fig\_rtt.py} & \texttt{congestion\_test\_*/ul\_*.txt} \\
+C1: static load & \texttt{tab\_static\_load.py} & \texttt{congestion\_test\_*/} \\
+C1: arms, Fig.~\ref{fig:caparms} & \texttt{fig\_cap\_arms.py} & \texttt{capped\_forest\_flyoff\_*\_summary.csv} \\
+C2: models, Fig.~\ref{fig:capacity} & \texttt{scripts/ml/model\_class\_cmp.py} & \texttt{ml/phase2c\_model\_class.csv} \\
+C2: horizon & \texttt{scripts/ml/onset\_forecast.py} & \texttt{ml/phase2b\_onset.csv} \\
+C2: clean retrain & \texttt{scripts/ml/retrain\_clean.py} & \texttt{ml/retrain\_clean.csv} \\
+C3: contrasts & \texttt{tab\_contrasts.py} & \texttt{ml/phase4\{b,c,d\}\_*.csv} \\
+C3: replay & \texttt{scripts/ml/altitude\_model\_select.py} & \texttt{ml/altsel\_run.log} \\
+C4: repeats, Fig.~\ref{fig:seeds} & \texttt{scripts/ml/final\_repeats\_deep.py}, \texttt{fig\_arms\_seeds.py} & \texttt{final\_repeats\_*\_runs.csv}, \texttt{ml/final\_repeats\_deep\_*.csv} \\
+C4: altitude, Fig.~\ref{fig:alt} & \texttt{fig\_altitude.py} & capped forest campaigns \\
+C4: null control & \texttt{appendix\_tables.py} & \texttt{ml/planner\_vs\_twophase\_nullctl.csv} \\
+Dead UEs & \texttt{appendix\_tables.py} & \texttt{ml/dead\_process\_extent.csv} \\
+Capacity & \texttt{scripts/capacity\_test.py} & \texttt{capacity\_*/} \\
+\bottomrule
+\end{tabular}
+\end{table*}
 
 \section{Threats to Validity in Full}
 \label{app:threats}

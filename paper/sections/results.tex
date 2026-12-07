@@ -19,12 +19,22 @@ software (E1); we did not instrument which UE layer holds it. The drain rate is
 not simply what the radio supports: in the capped placement runs the gNB's own
 counters (modulation, code rate, allocated symbols) implied full-carrier uplink
 rates of tens of Mb/s even in forest, far above 1.5\,Mb/s, and the emulator's
-radio thread ran near one full core. Whether the limit is scheduling or
-emulation is under measurement.
-\todo{capacity sweep 0--35\,dB and 1/2/4-robot saturation, with gNB MAC
-statistics and per-thread CPU} After the video stopped, C2 stayed dead for 14 to more than 18\,min,
+radio thread ran near one full core. A separate saturation test settles
+which limit applies (UAV hovering at 40\,m in open field, no cap, TCP uplink,
+three repeats, receiver-side steady-state rates). The cell carried
+11--19\,Mb/s in total whether one, two or four robots sent (means 14.5, 12.8
+and 14.2\,Mb/s), shared about equally (3.3--4.6\,Mb/s per robot with four),
+while every sending UE was scheduled at the top of the table (MCS 28, 64-QAM,
+all 106 resource blocks, no block errors) and the emulator's radio thread used
+94\,\% of a core throughout. The cell's capacity is set by the emulator, not
+the radio. Moving the UAV away from one robot raised its path loss: in single
+15-s tests, throughput held up to 14\,dB, fell to 2.1\,Mb/s at 23\,dB and
+1.1--1.3\,Mb/s at 28--31\,dB as the MCS dropped to 2--4, and the flow
+stalled at 33\,dB. Beyond about 28\,dB, one robot alone could not carry a
+1.5\,Mb/s feed. After the video stopped, C2 stayed dead for 14 to more than 18\,min,
 consistent with each link slowly draining its backlog.
 
+% capacity: scripts/capacity_test.py + capacity_analyse.py -> logs/capacity_20261114_130934/{summary,flows}.csv, cpu_threads.csv, gnb_stats.csv
 % E1: tab_static_load (analyse.py), ul_*.txt max RTT, CONGESTION_TEST_REPORT.md (qdisc); 79 MB figure removed (untraceable, review K6)
 \begin{figure*}[t]
 \centering
@@ -103,9 +113,9 @@ bursts to over 70\,\% loss; its traffic pattern differed, and we have not
 tested this.
 
 \textit{Cap versus 5G-native separation.} A separate network slice or QoS flow
-for C2 would also keep C2 out of the video queue, but not shorten the video's
-own delay. \todo{slice-per-traffic-class experiment: no cap, cap, slice, slice
-+ cap, static forest load test and one patrol}
+for C2 could also keep C2 out of the video queue, but would not by itself
+shorten the video's own delay, and it needs changes to the core and the radio
+configuration. We did not test slicing; the cap needs neither change.
 % E5: tab_a5_patrol; E6: fig_cap_arms (summary CSV, sets xyz/capped)
 
 \begin{figure}[t]
@@ -130,9 +140,18 @@ held-out terrain falls below ROC-AUC 0.538 (Fig.~\ref{fig:capacity}). Skill
 peaks at a 20-s horizon: a six-feature trend model scores ROC-AUC 0.650 at
 20\,s and 0.552 at 60\,s (Table~\ref{tab:a2}). Forest labels in this data
 predate the cap and are partly queue backlog (Section~\ref{sec:r-cap}).
-\todo{retrain all eight model classes on the capped, monitor-protected runs and
-report beside these numbers}
-% A6: phase2c_model_class.csv; A5: phase2b_onset.csv
+\textit{Retraining on clean labels.} We retrained all eight model classes on
+the 27 capped, monitor-protected runs (36,533 onset-eligible robot-cycles,
+5.5\,\% onsets), whose C2 labels no longer contain queue backlog. Tested on a
+held-out seed in terrains it has seen, the forecaster is much stronger than on
+the old data: ROC-AUC 0.76--0.80, worst seed 0.68--0.79, with random forest
+and LightGBM highest. It still does not transfer. With one terrain held out,
+the held-out forest scores 0.52--0.58 for every model, and on held-out open
+field the MLPs and the lightly regularised linear model fall below chance
+(0.27--0.41). The L1 logistic model again has the best worst terrain (0.563).
+Clean labels raise in-terrain skill but do not create transfer across terrain,
+which is the gap C2 describes.
+% A6: phase2c_model_class.csv; A5: phase2b_onset.csv; retrain: logs/ml/retrain_clean.csv (retrain_clean.py, 14 Nov)
 
 \begin{figure}[t]
 \centering
