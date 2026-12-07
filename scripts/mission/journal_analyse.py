@@ -37,7 +37,8 @@ CONTRASTS = [("ai", "centroid_mh", "E1 primary"), ("ai", "centroid", "E1"), ("ce
              ("oracle", "ai", "E4"), ("oracle", "centroid_mh", "E4"),
              ("centroid_mh_ant015", "centroid_mh", "E5"), ("centroid_mh_ant100", "centroid_mh", "E5"),
              ("ai_ant015", "ai", "E5"), ("ai_ant100", "ai", "E5"),
-             ("ai", "hover", "A3"), ("centroid_mh", "hover", "A3"), ("centroid", "hover", "A3")]
+             ("ai", "hover", "A3"), ("centroid_mh", "hover", "A3"), ("centroid", "hover", "A3"),
+             ("ai_offline", "hover", "A3"), ("ai_lowo", "hover", "A3"), ("oracle", "hover", "A3")]
 # E3 uses the E1 contrasts on the damaged10/20 conditions (no AI-Offline arm there)
 METRICS = [("duty_all_pct", "R_all duty (%)", 1), ("crit_all_pct", "R_all critical (%)", 1),
            ("duty_worst_robot_pct", "worst robot duty (%)", 1), ("crit_worst_robot_pct", "worst robot critical (%)", 1),

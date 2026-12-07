@@ -131,6 +131,42 @@ damaged0,B1 - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
 damaged0,B1 - B0,A3,distance flown (m),10,573.3599999999999,531.23975,616.7705000000001,True,B0
 damaged0,B1 - B0,A3,controller p95 (ms),10,-0.040999999999999995,-0.076,-0.0029999999999999957,True,B1
 damaged0,B1 - B0,A3,guard trips,10,0.0,0.0,0.0,False,
+damaged0,AI-Offline - B0,A3,R_all duty (%),10,5.7669999999999995,-5.358024999999999,15.672,False,
+damaged0,AI-Offline - B0,A3,R_all critical (%),10,4.827000000000001,-12.2442,20.949199999999994,False,
+damaged0,AI-Offline - B0,A3,worst robot duty (%),10,3.3019999999999996,-13.286375000000001,19.15464999999999,False,
+damaged0,AI-Offline - B0,A3,worst robot critical (%),10,2.4719999999999986,-17.24905,20.7792,False,
+damaged0,AI-Offline - B0,A3,longest robot outage (s),10,-29.9,-264.1025,204.21749999999975,False,
+damaged0,AI-Offline - B0,A3,longest team outage (s),10,-99.1,-361.2125,166.70249999999996,False,
+damaged0,AI-Offline - B0,A3,midhaul < 18 dB (s),10,0.6,0.0,1.8,False,
+damaged0,AI-Offline - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+damaged0,AI-Offline - B0,A3,F1 packets dropped,10,31.7,0.0,95.1,False,
+damaged0,AI-Offline - B0,A3,distance flown (m),10,1136.29,764.8862500000001,1481.2627499999999,True,B0
+damaged0,AI-Offline - B0,A3,controller p95 (ms),10,42.25500000000001,40.041975,44.687,True,B0
+damaged0,AI-Offline - B0,A3,guard trips,10,0.1,0.0,0.3,False,
+damaged0,AI-LOWO - B0,A3,R_all duty (%),10,7.759,0.020800000000000627,15.785050000000002,True,AI-LOWO
+damaged0,AI-LOWO - B0,A3,R_all critical (%),10,12.863,-0.262225000000001,27.207,False,
+damaged0,AI-LOWO - B0,A3,worst robot duty (%),10,9.450999999999997,-6.7588,25.575374999999994,False,
+damaged0,AI-LOWO - B0,A3,worst robot critical (%),10,15.056000000000001,-1.9622499999999974,33.57224999999998,False,
+damaged0,AI-LOWO - B0,A3,longest robot outage (s),10,-142.9,-336.8,29.002499999999962,False,
+damaged0,AI-LOWO - B0,A3,longest team outage (s),10,-169.8,-348.9,-3.0900000000001455,True,AI-LOWO
+damaged0,AI-LOWO - B0,A3,midhaul < 18 dB (s),10,16.3,6.1,28.9,True,B0
+damaged0,AI-LOWO - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+damaged0,AI-LOWO - B0,A3,F1 packets dropped,10,140.1,0.0,420.3,False,
+damaged0,AI-LOWO - B0,A3,distance flown (m),10,2727.33,2372.8082499999996,3081.37675,True,B0
+damaged0,AI-LOWO - B0,A3,controller p95 (ms),10,56.275,39.668925,71.151125,True,B0
+damaged0,AI-LOWO - B0,A3,guard trips,10,2.3,0.8,4.4,True,B0
+damaged0,Oracle - B0,A3,R_all duty (%),10,-0.684,-8.812000000000001,6.181025,False,
+damaged0,Oracle - B0,A3,R_all critical (%),10,0.08399999999999892,-12.476099999999999,12.047999999999998,False,
+damaged0,Oracle - B0,A3,worst robot duty (%),10,0.8409999999999972,-13.473425000000002,14.06967499999999,False,
+damaged0,Oracle - B0,A3,worst robot critical (%),10,0.1019999999999989,-15.902850000000004,15.572024999999998,False,
+damaged0,Oracle - B0,A3,longest robot outage (s),10,-4.8,-154.2,163.50249999999997,False,
+damaged0,Oracle - B0,A3,longest team outage (s),10,-8.0,-168.905,167.60249999999996,False,
+damaged0,Oracle - B0,A3,midhaul < 18 dB (s),10,25.0,5.4,47.602499999999964,True,B0
+damaged0,Oracle - B0,A3,midhaul down (s),10,6.5,0.0,19.5,False,
+damaged0,Oracle - B0,A3,F1 packets dropped,10,4627.1,0.0,13876.1,False,
+damaged0,Oracle - B0,A3,distance flown (m),10,1365.78,1277.72875,1470.7827499999996,True,B0
+damaged0,Oracle - B0,A3,controller p95 (ms),10,9834.747,6727.984825,13017.78085,True,B0
+damaged0,Oracle - B0,A3,guard trips,10,0.0,0.0,0.0,False,
 damaged10,AI-Full - B2,E1 primary,R_all duty (%),10,2.8209999999999997,-3.4290000000000007,10.187199999999997,False,
 damaged10,AI-Full - B2,E1 primary,R_all critical (%),10,3.997,-5.29985,14.353,False,
 damaged10,AI-Full - B2,E1 primary,worst robot duty (%),10,11.753,2.0069749999999993,23.000174999999995,True,AI-Full
@@ -215,6 +251,18 @@ damaged10,B1 - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
 damaged10,B1 - B0,A3,distance flown (m),10,578.4999999999999,543.1089999999999,615.7307500000001,True,B0
 damaged10,B1 - B0,A3,controller p95 (ms),10,-0.055999999999999994,-0.119,0.000999999999999998,False,
 damaged10,B1 - B0,A3,guard trips,10,0.0,0.0,0.0,False,
+damaged10,AI-Offline - B0,A3,R_all duty (%),10,6.036,2.8249750000000002,9.180000000000001,True,AI-Offline
+damaged10,AI-Offline - B0,A3,R_all critical (%),10,8.486,1.9997500000000001,13.997024999999999,True,AI-Offline
+damaged10,AI-Offline - B0,A3,worst robot duty (%),10,4.507,-5.723000000000001,12.781025,False,
+damaged10,AI-Offline - B0,A3,worst robot critical (%),10,-1.4809999999999994,-13.851999999999999,7.047,False,
+damaged10,AI-Offline - B0,A3,longest robot outage (s),10,-43.7,-184.105,150.8,False,
+damaged10,AI-Offline - B0,A3,longest team outage (s),10,-152.5,-342.3075,30.6,False,
+damaged10,AI-Offline - B0,A3,midhaul < 18 dB (s),10,0.9,0.0,2.2,False,
+damaged10,AI-Offline - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+damaged10,AI-Offline - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
+damaged10,AI-Offline - B0,A3,distance flown (m),10,924.0200000000001,721.70725,1112.97025,True,B0
+damaged10,AI-Offline - B0,A3,controller p95 (ms),10,40.977,30.895899999999997,47.594025,True,B0
+damaged10,AI-Offline - B0,A3,guard trips,10,0.2,0.0,0.5,False,
 damaged20,AI-Full - B2,E1 primary,R_all duty (%),10,1.3379999999999996,-0.03202500000000026,2.8459999999999996,False,
 damaged20,AI-Full - B2,E1 primary,R_all critical (%),10,5.741,1.8539999999999999,9.550025,True,AI-Full
 damaged20,AI-Full - B2,E1 primary,worst robot duty (%),10,3.8850000000000002,-6.089625,13.793224999999998,False,
@@ -299,6 +347,18 @@ damaged20,B1 - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
 damaged20,B1 - B0,A3,distance flown (m),10,583.0699999999999,546.0497499999999,621.7117499999999,True,B0
 damaged20,B1 - B0,A3,controller p95 (ms),10,-0.15,-0.211,-0.08700000000000001,True,B1
 damaged20,B1 - B0,A3,guard trips,10,0.0,0.0,0.0,False,
+damaged20,AI-Offline - B0,A3,R_all duty (%),10,3.317,1.0649749999999998,6.450374999999995,True,AI-Offline
+damaged20,AI-Offline - B0,A3,R_all critical (%),10,4.734,1.3049750000000002,8.519074999999999,True,AI-Offline
+damaged20,AI-Offline - B0,A3,worst robot duty (%),10,2.6830000000000007,-4.922,9.64425,False,
+damaged20,AI-Offline - B0,A3,worst robot critical (%),10,-4.292000000000002,-15.995050000000004,6.7591499999999956,False,
+damaged20,AI-Offline - B0,A3,longest robot outage (s),10,89.5,-119.8025,306.20249999999993,False,
+damaged20,AI-Offline - B0,A3,longest team outage (s),10,-156.7,-298.51,-35.1,True,AI-Offline
+damaged20,AI-Offline - B0,A3,midhaul < 18 dB (s),10,0.0,0.0,0.0,False,
+damaged20,AI-Offline - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+damaged20,AI-Offline - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
+damaged20,AI-Offline - B0,A3,distance flown (m),10,676.8199999999999,573.8147499999999,779.4034999999999,True,B0
+damaged20,AI-Offline - B0,A3,controller p95 (ms),10,40.961000000000006,35.99594999999999,46.31615,True,B0
+damaged20,AI-Offline - B0,A3,guard trips,10,0.0,0.0,0.0,False,
 damaged30,AI-Full - B2,E1 primary,R_all duty (%),10,0.5759999999999998,-0.5440000000000003,1.6940000000000002,False,
 damaged30,AI-Full - B2,E1 primary,R_all critical (%),10,1.5150000000000003,-1.7440499999999992,4.50105,False,
 damaged30,AI-Full - B2,E1 primary,worst robot duty (%),10,0.16200000000000117,-8.896224999999998,9.662249999999997,False,
@@ -431,6 +491,42 @@ damaged30,B1 - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
 damaged30,B1 - B0,A3,distance flown (m),10,582.6099999999999,544.5997499999999,621.1727499999998,True,B0
 damaged30,B1 - B0,A3,controller p95 (ms),10,-0.088,-0.136,-0.044,True,B1
 damaged30,B1 - B0,A3,guard trips,10,0.0,0.0,0.0,False,
+damaged30,AI-Offline - B0,A3,R_all duty (%),10,0.984,0.052999999999999936,2.033025,True,AI-Offline
+damaged30,AI-Offline - B0,A3,R_all critical (%),10,1.362,-0.7729999999999999,3.9940249999999993,False,
+damaged30,AI-Offline - B0,A3,worst robot duty (%),10,-5.003999999999997,-12.588999999999999,2.4880000000000035,False,
+damaged30,AI-Offline - B0,A3,worst robot critical (%),10,-12.947999999999999,-23.695474999999995,-2.5985500000000044,True,B0
+damaged30,AI-Offline - B0,A3,longest robot outage (s),10,156.7,-44.50749999999999,364.3074999999999,False,
+damaged30,AI-Offline - B0,A3,longest team outage (s),10,-62.4,-152.7,-3.3,True,AI-Offline
+damaged30,AI-Offline - B0,A3,midhaul < 18 dB (s),10,0.0,0.0,0.0,False,
+damaged30,AI-Offline - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+damaged30,AI-Offline - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
+damaged30,AI-Offline - B0,A3,distance flown (m),10,583.99,472.95225000000005,689.85125,True,B0
+damaged30,AI-Offline - B0,A3,controller p95 (ms),10,42.105000000000004,27.030749999999998,55.558075,True,B0
+damaged30,AI-Offline - B0,A3,guard trips,10,0.0,0.0,0.0,False,
+damaged30,AI-LOWO - B0,A3,R_all duty (%),10,1.432,-0.37515,3.2629999999999995,False,
+damaged30,AI-LOWO - B0,A3,R_all critical (%),10,2.024,-3.02105,6.901000000000001,False,
+damaged30,AI-LOWO - B0,A3,worst robot duty (%),10,-6.825999999999999,-10.551024999999997,-3.354999999999998,True,B0
+damaged30,AI-LOWO - B0,A3,worst robot critical (%),10,-11.042999999999997,-18.318,-3.575775,True,B0
+damaged30,AI-LOWO - B0,A3,longest robot outage (s),10,161.5,-16.90749999999999,327.10249999999996,False,
+damaged30,AI-LOWO - B0,A3,longest team outage (s),10,-75.3,-237.20499999999998,97.50249999999997,False,
+damaged30,AI-LOWO - B0,A3,midhaul < 18 dB (s),10,36.8,10.6,70.70249999999997,True,B0
+damaged30,AI-LOWO - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+damaged30,AI-LOWO - B0,A3,F1 packets dropped,10,9.1,0.0,27.3,False,
+damaged30,AI-LOWO - B0,A3,distance flown (m),10,2380.53,2101.31,2690.66025,True,B0
+damaged30,AI-LOWO - B0,A3,controller p95 (ms),10,57.726,33.516850000000005,81.39007499999998,True,B0
+damaged30,AI-LOWO - B0,A3,guard trips,10,5.5,1.9,9.8,True,B0
+damaged30,Oracle - B0,A3,R_all duty (%),10,0.7719999999999999,-0.17499999999999982,2.1170249999999995,False,
+damaged30,Oracle - B0,A3,R_all critical (%),10,1.8790000000000007,-0.7369999999999998,4.327025,False,
+damaged30,Oracle - B0,A3,worst robot duty (%),10,-4.961999999999999,-10.677024999999997,-0.0019999999999992467,True,B0
+damaged30,Oracle - B0,A3,worst robot critical (%),10,-7.197999999999996,-17.605224999999997,1.287474999999995,False,
+damaged30,Oracle - B0,A3,longest robot outage (s),10,75.4,-83.6,260.8,False,
+damaged30,Oracle - B0,A3,longest team outage (s),10,-41.9,-119.7,-0.6,True,Oracle
+damaged30,Oracle - B0,A3,midhaul < 18 dB (s),10,27.1,6.4,56.9,True,B0
+damaged30,Oracle - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+damaged30,Oracle - B0,A3,F1 packets dropped,10,0.4,0.0,1.2,False,
+damaged30,Oracle - B0,A3,distance flown (m),10,1281.39,1183.4490000000003,1374.7415000000003,True,B0
+damaged30,Oracle - B0,A3,controller p95 (ms),10,12727.328,9782.147125000001,15981.438325000001,True,B0
+damaged30,Oracle - B0,A3,guard trips,10,0.0,0.0,0.0,False,
 forest,AI-Full - B2,E1 primary,R_all duty (%),10,27.969,19.347825,38.089,True,AI-Full
 forest,AI-Full - B2,E1 primary,R_all critical (%),10,31.286,21.5656,42.96317500000001,True,AI-Full
 forest,AI-Full - B2,E1 primary,worst robot duty (%),10,37.822,27.905849999999997,49.209999999999994,True,AI-Full
@@ -563,6 +659,42 @@ forest,B1 - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
 forest,B1 - B0,A3,distance flown (m),10,926.3300000000002,880.2597499999999,965.5422500000002,True,B0
 forest,B1 - B0,A3,controller p95 (ms),10,0.08700000000000001,0.02200000000000001,0.157,True,B0
 forest,B1 - B0,A3,guard trips,10,0.0,0.0,0.0,False,
+forest,AI-Offline - B0,A3,R_all duty (%),10,44.86,40.698675,48.84409999999999,True,AI-Offline
+forest,AI-Offline - B0,A3,R_all critical (%),10,53.684000000000005,46.9458,60.586,True,AI-Offline
+forest,AI-Offline - B0,A3,worst robot duty (%),10,53.439,46.896300000000004,60.57525,True,AI-Offline
+forest,AI-Offline - B0,A3,worst robot critical (%),10,51.32899999999999,39.608650000000004,63.19002500000001,True,AI-Offline
+forest,AI-Offline - B0,A3,longest robot outage (s),10,-615.3,-772.1025000000001,-460.29750000000007,True,AI-Offline
+forest,AI-Offline - B0,A3,longest team outage (s),10,-648.9,-803.8,-495.5,True,AI-Offline
+forest,AI-Offline - B0,A3,midhaul < 18 dB (s),10,0.0,0.0,0.0,False,
+forest,AI-Offline - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+forest,AI-Offline - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
+forest,AI-Offline - B0,A3,distance flown (m),10,1948.7400000000002,1680.1287500000003,2205.4399999999996,True,B0
+forest,AI-Offline - B0,A3,controller p95 (ms),10,39.373000000000005,29.776000000000003,46.04912499999999,True,B0
+forest,AI-Offline - B0,A3,guard trips,10,0.0,0.0,0.0,False,
+forest,AI-LOWO - B0,A3,R_all duty (%),10,25.115000000000002,19.364775,31.19715,True,AI-LOWO
+forest,AI-LOWO - B0,A3,R_all critical (%),10,40.229,30.627799999999997,48.2662,True,AI-LOWO
+forest,AI-LOWO - B0,A3,worst robot duty (%),10,33.251999999999995,24.741375,41.176024999999996,True,AI-LOWO
+forest,AI-LOWO - B0,A3,worst robot critical (%),10,38.696000000000005,26.772799999999997,50.53239999999999,True,AI-LOWO
+forest,AI-LOWO - B0,A3,longest robot outage (s),10,-428.0,-588.61,-279.79750000000007,True,AI-LOWO
+forest,AI-LOWO - B0,A3,longest team outage (s),10,-449.6,-611.7075,-295.5,True,AI-LOWO
+forest,AI-LOWO - B0,A3,midhaul < 18 dB (s),10,3.5,0.0,8.0,False,
+forest,AI-LOWO - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+forest,AI-LOWO - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
+forest,AI-LOWO - B0,A3,distance flown (m),10,2208.93,1954.63475,2474.67175,True,B0
+forest,AI-LOWO - B0,A3,controller p95 (ms),10,44.006,40.612,47.357,True,B0
+forest,AI-LOWO - B0,A3,guard trips,10,0.6,0.0,1.2,False,
+forest,Oracle - B0,A3,R_all duty (%),10,51.693000000000005,40.762575,58.99000000000001,True,Oracle
+forest,Oracle - B0,A3,R_all critical (%),10,55.074,39.960525,65.853225,True,Oracle
+forest,Oracle - B0,A3,worst robot duty (%),10,57.688,43.666799999999995,68.051175,True,Oracle
+forest,Oracle - B0,A3,worst robot critical (%),10,50.687,29.96565,67.69239999999999,True,Oracle
+forest,Oracle - B0,A3,longest robot outage (s),10,-590.7,-825.6,-340.2950000000001,True,Oracle
+forest,Oracle - B0,A3,longest team outage (s),10,-620.2,-849.905,-368.5,True,Oracle
+forest,Oracle - B0,A3,midhaul < 18 dB (s),10,0.0,0.0,0.0,False,
+forest,Oracle - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+forest,Oracle - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
+forest,Oracle - B0,A3,distance flown (m),10,566.9799999999999,474.68899999999996,652.84575,True,B0
+forest,Oracle - B0,A3,controller p95 (ms),10,35784.29,32032.455175000003,39168.323349999984,True,B0
+forest,Oracle - B0,A3,guard trips,10,0.0,0.0,0.0,False,
 hilly,AI-Full - B2,E1 primary,R_all duty (%),10,25.131,6.766974999999996,45.849000000000004,True,AI-Full
 hilly,AI-Full - B2,E1 primary,R_all critical (%),10,18.186999999999994,1.5387999999999975,37.241175,True,AI-Full
 hilly,AI-Full - B2,E1 primary,worst robot duty (%),10,24.014,6.309825,44.251225,True,AI-Full
@@ -743,6 +875,42 @@ hilly,B1 - B0,A3,F1 packets dropped,10,161971.5,0.0,360523.9,False,
 hilly,B1 - B0,A3,distance flown (m),10,1373.68,549.6185,2539.6555000000003,True,B0
 hilly,B1 - B0,A3,controller p95 (ms),10,-0.10499999999999998,-0.15600000000000003,-0.06097500000000035,True,B1
 hilly,B1 - B0,A3,guard trips,10,0.0,0.0,0.0,False,
+hilly,AI-Offline - B0,A3,R_all duty (%),10,12.700999999999999,5.969974999999999,19.238025,True,AI-Offline
+hilly,AI-Offline - B0,A3,R_all critical (%),10,11.811,6.018974999999996,17.738199999999996,True,AI-Offline
+hilly,AI-Offline - B0,A3,worst robot duty (%),10,9.280000000000001,2.536849999999998,16.512025000000005,True,AI-Offline
+hilly,AI-Offline - B0,A3,worst robot critical (%),10,9.566000000000003,3.7215750000000045,16.103025000000006,True,AI-Offline
+hilly,AI-Offline - B0,A3,longest robot outage (s),10,-111.4,-192.6025,-34.5,True,AI-Offline
+hilly,AI-Offline - B0,A3,longest team outage (s),10,-111.1,-192.4025,-33.7,True,AI-Offline
+hilly,AI-Offline - B0,A3,midhaul < 18 dB (s),10,1.0,0.0,3.0,False,
+hilly,AI-Offline - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+hilly,AI-Offline - B0,A3,F1 packets dropped,10,97.4,0.0,292.2,False,
+hilly,AI-Offline - B0,A3,distance flown (m),10,398.04,276.73,543.86225,True,B0
+hilly,AI-Offline - B0,A3,controller p95 (ms),10,42.666999999999994,40.28,45.17202499999999,True,B0
+hilly,AI-Offline - B0,A3,guard trips,10,0.1,0.0,0.3,False,
+hilly,AI-LOWO - B0,A3,R_all duty (%),10,1.931999999999998,-13.988150000000003,14.522049999999991,False,
+hilly,AI-LOWO - B0,A3,R_all critical (%),10,7.095999999999998,-1.5580250000000069,14.353999999999996,False,
+hilly,AI-LOWO - B0,A3,worst robot duty (%),10,1.931000000000001,-13.376275000000005,13.49932499999999,False,
+hilly,AI-LOWO - B0,A3,worst robot critical (%),10,6.453,-2.193149999999999,14.023150000000005,False,
+hilly,AI-LOWO - B0,A3,longest robot outage (s),10,-70.6,-171.9025,48.40249999999996,False,
+hilly,AI-LOWO - B0,A3,longest team outage (s),10,-60.0,-163.9025,58.30499999999992,False,
+hilly,AI-LOWO - B0,A3,midhaul < 18 dB (s),10,21.5,0.0,62.1,False,
+hilly,AI-LOWO - B0,A3,midhaul down (s),10,4.4,0.0,13.2,False,
+hilly,AI-LOWO - B0,A3,F1 packets dropped,10,12209.0,0.0,35295.2,False,
+hilly,AI-LOWO - B0,A3,distance flown (m),10,1278.52,1001.445,1581.54775,True,B0
+hilly,AI-LOWO - B0,A3,controller p95 (ms),10,41.06100000000001,30.658000000000005,48.219150000000006,True,B0
+hilly,AI-LOWO - B0,A3,guard trips,10,3.0,0.0,8.6,False,
+hilly,Oracle - B0,A3,R_all duty (%),10,13.538999999999998,8.675850000000002,18.24,True,Oracle
+hilly,Oracle - B0,A3,R_all critical (%),10,14.141,8.63,19.417,True,Oracle
+hilly,Oracle - B0,A3,worst robot duty (%),10,10.855,5.630975000000005,16.6482,True,Oracle
+hilly,Oracle - B0,A3,worst robot critical (%),10,11.913,6.298,17.907999999999998,True,Oracle
+hilly,Oracle - B0,A3,longest robot outage (s),10,-133.0,-205.5,-68.3,True,Oracle
+hilly,Oracle - B0,A3,longest team outage (s),10,-133.0,-205.5,-68.3,True,Oracle
+hilly,Oracle - B0,A3,midhaul < 18 dB (s),10,0.0,0.0,0.0,False,
+hilly,Oracle - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+hilly,Oracle - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
+hilly,Oracle - B0,A3,distance flown (m),10,298.87,189.10925,409.93,True,B0
+hilly,Oracle - B0,A3,controller p95 (ms),10,1970.4649999999997,1665.1292,2285.0009999999997,True,B0
+hilly,Oracle - B0,A3,guard trips,10,0.0,0.0,0.0,False,
 rural,AI-Full - B2,E1 primary,R_all duty (%),10,1.0399999999999991,-3.195175000000001,4.250199999999997,False,
 rural,AI-Full - B2,E1 primary,R_all critical (%),10,0.603000000000003,-2.294024999999998,2.9970750000000015,False,
 rural,AI-Full - B2,E1 primary,worst robot duty (%),10,0.23699999999999904,-4.122025,3.835000000000001,False,
@@ -875,6 +1043,42 @@ rural,B1 - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
 rural,B1 - B0,A3,distance flown (m),10,940.6099999999999,895.4092500000002,980.9702500000001,True,B0
 rural,B1 - B0,A3,controller p95 (ms),10,0.1,0.04,0.151,True,B0
 rural,B1 - B0,A3,guard trips,10,0.0,0.0,0.0,False,
+rural,AI-Offline - B0,A3,R_all duty (%),10,8.795999999999998,5.264824999999996,12.480024999999998,True,AI-Offline
+rural,AI-Offline - B0,A3,R_all critical (%),10,3.744000000000001,2.069975000000005,5.563,True,AI-Offline
+rural,AI-Offline - B0,A3,worst robot duty (%),10,6.688000000000001,3.715950000000001,9.53515,True,AI-Offline
+rural,AI-Offline - B0,A3,worst robot critical (%),10,2.532000000000001,1.1599999999999995,4.107025000000004,True,AI-Offline
+rural,AI-Offline - B0,A3,longest robot outage (s),10,-57.4,-91.7,-26.8,True,AI-Offline
+rural,AI-Offline - B0,A3,longest team outage (s),10,-56.9,-91.60499999999999,-25.9,True,AI-Offline
+rural,AI-Offline - B0,A3,midhaul < 18 dB (s),10,0.0,0.0,0.0,False,
+rural,AI-Offline - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+rural,AI-Offline - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
+rural,AI-Offline - B0,A3,distance flown (m),10,493.59,389.219,594.2007500000001,True,B0
+rural,AI-Offline - B0,A3,controller p95 (ms),10,43.237,40.844975000000005,45.957025,True,B0
+rural,AI-Offline - B0,A3,guard trips,10,0.0,0.0,0.0,False,
+rural,AI-LOWO - B0,A3,R_all duty (%),10,9.557,5.966000000000003,13.647,True,AI-LOWO
+rural,AI-LOWO - B0,A3,R_all critical (%),10,3.7689999999999984,2.0159999999999982,5.740024999999997,True,AI-LOWO
+rural,AI-LOWO - B0,A3,worst robot duty (%),10,8.069,5.619850000000007,10.474174999999995,True,AI-LOWO
+rural,AI-LOWO - B0,A3,worst robot critical (%),10,2.7959999999999994,1.3969999999999998,4.4401749999999955,True,AI-LOWO
+rural,AI-LOWO - B0,A3,longest robot outage (s),10,-68.9,-104.7,-36.297500000000035,True,AI-LOWO
+rural,AI-LOWO - B0,A3,longest team outage (s),10,-68.6,-104.6,-35.69750000000004,True,AI-LOWO
+rural,AI-LOWO - B0,A3,midhaul < 18 dB (s),10,0.0,0.0,0.0,False,
+rural,AI-LOWO - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+rural,AI-LOWO - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
+rural,AI-LOWO - B0,A3,distance flown (m),10,1001.1099999999999,821.69275,1193.1252499999996,True,B0
+rural,AI-LOWO - B0,A3,controller p95 (ms),10,47.42100000000001,45.05994999999999,49.745999999999995,True,B0
+rural,AI-LOWO - B0,A3,guard trips,10,0.0,0.0,0.0,False,
+rural,Oracle - B0,A3,R_all duty (%),10,7.086999999999999,4.5299749999999985,10.228049999999998,True,Oracle
+rural,Oracle - B0,A3,R_all critical (%),10,3.0670000000000015,2.126000000000002,4.117,True,Oracle
+rural,Oracle - B0,A3,worst robot duty (%),10,6.103999999999999,4.106974999999997,8.078149999999997,True,Oracle
+rural,Oracle - B0,A3,worst robot critical (%),10,2.399000000000001,1.3629750000000025,3.636999999999998,True,Oracle
+rural,Oracle - B0,A3,longest robot outage (s),10,-46.7,-73.4,-22.6,True,Oracle
+rural,Oracle - B0,A3,longest team outage (s),10,-46.6,-73.5,-22.5,True,Oracle
+rural,Oracle - B0,A3,midhaul < 18 dB (s),10,0.0,0.0,0.0,False,
+rural,Oracle - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+rural,Oracle - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
+rural,Oracle - B0,A3,distance flown (m),10,714.79,603.1712500000001,838.5509999999999,True,B0
+rural,Oracle - B0,A3,controller p95 (ms),10,1272.3870000000002,1207.58335,1336.0729999999999,True,B0
+rural,Oracle - B0,A3,guard trips,10,0.0,0.0,0.0,False,
 urban,AI-Full - B2,E1 primary,R_all duty (%),10,20.347,8.357000000000003,30.9992,True,AI-Full
 urban,AI-Full - B2,E1 primary,R_all critical (%),10,14.234,-3.6736250000000013,31.4912,False,
 urban,AI-Full - B2,E1 primary,worst robot duty (%),10,13.852999999999998,-2.2533999999999996,28.433249999999997,False,
@@ -1007,3 +1211,39 @@ urban,B1 - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
 urban,B1 - B0,A3,distance flown (m),10,742.26,690.24875,791.73525,True,B0
 urban,B1 - B0,A3,controller p95 (ms),10,-0.124,-0.178,-0.05800000000000001,True,B1
 urban,B1 - B0,A3,guard trips,10,0.0,0.0,0.0,False,
+urban,AI-Offline - B0,A3,R_all duty (%),10,31.034000000000002,21.518849999999997,39.764199999999995,True,AI-Offline
+urban,AI-Offline - B0,A3,R_all critical (%),10,27.536,17.697950000000002,36.233200000000004,True,AI-Offline
+urban,AI-Offline - B0,A3,worst robot duty (%),10,25.318,14.701975,34.428025,True,AI-Offline
+urban,AI-Offline - B0,A3,worst robot critical (%),10,16.096999999999998,7.348825,24.318024999999995,True,AI-Offline
+urban,AI-Offline - B0,A3,longest robot outage (s),10,-91.9,-177.6025,5.809999999999854,False,
+urban,AI-Offline - B0,A3,longest team outage (s),10,-138.9,-265.5075,5.309999999999854,False,
+urban,AI-Offline - B0,A3,midhaul < 18 dB (s),10,0.8,0.0,2.0,False,
+urban,AI-Offline - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+urban,AI-Offline - B0,A3,F1 packets dropped,10,175.0,0.0,525.0,False,
+urban,AI-Offline - B0,A3,distance flown (m),10,1040.56,810.5409999999999,1222.91275,True,B0
+urban,AI-Offline - B0,A3,controller p95 (ms),10,41.145,37.813975000000006,44.450174999999994,True,B0
+urban,AI-Offline - B0,A3,guard trips,10,0.2,0.0,0.5,False,
+urban,AI-LOWO - B0,A3,R_all duty (%),10,21.839000000000002,11.050824999999998,33.5392,True,AI-LOWO
+urban,AI-LOWO - B0,A3,R_all critical (%),10,20.183,5.4818,32.647999999999996,True,AI-LOWO
+urban,AI-LOWO - B0,A3,worst robot duty (%),10,16.485000000000003,2.6589499999999977,28.968200000000003,True,AI-LOWO
+urban,AI-LOWO - B0,A3,worst robot critical (%),10,7.653999999999999,-11.474225000000004,23.048649999999988,False,
+urban,AI-LOWO - B0,A3,longest robot outage (s),10,11.4,-140.605,198.40749999999989,False,
+urban,AI-LOWO - B0,A3,longest team outage (s),10,-71.4,-234.9025,135.1,False,
+urban,AI-LOWO - B0,A3,midhaul < 18 dB (s),10,30.2,15.9,43.9,True,B0
+urban,AI-LOWO - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+urban,AI-LOWO - B0,A3,F1 packets dropped,10,328.2,0.0,973.1,False,
+urban,AI-LOWO - B0,A3,distance flown (m),10,2464.33,2207.33975,2729.9757499999996,True,B0
+urban,AI-LOWO - B0,A3,controller p95 (ms),10,48.851,45.108999999999995,52.721050000000005,True,B0
+urban,AI-LOWO - B0,A3,guard trips,10,4.8,2.2,7.6,True,B0
+urban,Oracle - B0,A3,R_all duty (%),10,33.878,22.32,43.16699999999999,True,Oracle
+urban,Oracle - B0,A3,R_all critical (%),10,28.213,12.920775,39.399224999999994,True,Oracle
+urban,Oracle - B0,A3,worst robot duty (%),10,27.577000000000005,13.978000000000003,38.71102500000001,True,Oracle
+urban,Oracle - B0,A3,worst robot critical (%),10,16.434,-1.1180250000000043,29.640049999999995,False,
+urban,Oracle - B0,A3,longest robot outage (s),10,-109.1,-253.7,77.3,False,
+urban,Oracle - B0,A3,longest team outage (s),10,-175.7,-336.4,33.3,False,
+urban,Oracle - B0,A3,midhaul < 18 dB (s),10,0.0,0.0,0.0,False,
+urban,Oracle - B0,A3,midhaul down (s),10,0.0,0.0,0.0,False,
+urban,Oracle - B0,A3,F1 packets dropped,10,0.0,0.0,0.0,False,
+urban,Oracle - B0,A3,distance flown (m),10,565.9200000000001,447.47825,693.9549999999999,True,B0
+urban,Oracle - B0,A3,controller p95 (ms),10,8662.03,7392.7098,9968.349325,True,B0
+urban,Oracle - B0,A3,guard trips,10,0.0,0.0,0.0,False,
